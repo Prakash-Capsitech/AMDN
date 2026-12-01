@@ -20,11 +20,12 @@ CREATE TABLE amdn_identity.identity_key_records (
   revoked_at timestamptz,
   PRIMARY KEY(tenant_id,key_id),
   UNIQUE(key_id),
-  UNIQUE(profile,public_key_bytes),
   UNIQUE(key_fingerprint),
   FOREIGN KEY(tenant_id,user_id,device_id) REFERENCES amdn_identity.devices(tenant_id,user_id,device_id),
   CHECK((status='active' AND revoked_at IS NULL) OR (status='revoked' AND revoked_at IS NOT NULL))
 );
+CREATE UNIQUE INDEX identity_keys_public_key_sha256
+  ON amdn_identity.identity_key_records(sha256(public_key_bytes));
 CREATE UNIQUE INDEX identity_keys_one_active_owner
   ON amdn_identity.identity_key_records(tenant_id,user_id) WHERE status='active';
 CREATE INDEX identity_keys_device

@@ -37,8 +37,11 @@ for the deployment runner and checksum ledger.
   tests and future independent peer-verification UX (final display encoding
   remains pending E02 review).
 - Enforces at most one `'active'` key per `(tenant_id, user_id)` (`UNIQUE`
-  partial index), global `(profile, public_key_bytes)` uniqueness and global
-  `key_fingerprint` uniqueness across both active and retained revoked rows.
+  partial index) and global `key_fingerprint` uniqueness across both active and
+  retained revoked rows. The unique `identity_keys_public_key_sha256` index on
+  `sha256(public_key_bytes)` prevents byte reuse independently of profile, user,
+  tenant or revocation state. Its bounded 32-byte digest entries accommodate
+  incompressible 4,096-byte keys without indexing the raw key bytes.
 - `DELETE`, `TRUNCATE`, column mutation and reactivation from `'revoked'` are
   rejected (`23514`); attribution is retained permanently.
 - `AFTER UPDATE OF status ON amdn_identity.devices` fires the narrow
@@ -94,7 +97,9 @@ explicit opt-in profile allowlists.
   against real PostgreSQL 18 covering migration 008, forced RLS, two-tenant and
   same-tenant isolation, size-one pool reuse, missing/partial/mismatched
   context, cancellation rollback, inactive-owner hiding, active-device and
-  forged-fingerprint enforcement, retained uniqueness, no address reassignment,
+  forged-fingerprint enforcement, retained uniqueness across profiles and owners
+  before and after revocation, insertion and byte-identical readback of random
+  incompressible 4,096-byte keys with duplicate rejection, no address reassignment,
   application-role denials, and **end-to-end Gateway HTTPS WebAuthn device
   replacement and revocation atomically revoking bound messaging keys**.
 - All key and address inserts in these tests use the trusted migration owner as

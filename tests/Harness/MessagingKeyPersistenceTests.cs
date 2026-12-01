@@ -222,6 +222,60 @@ public sealed class MessagingKeyPersistenceTests(OidcFixture oidc) : IClassFixtu
         Assert.Equal("revoked", (await store.ReadAddressAsync(Caller(aSub), alice.TenantId, addr))!.Status);
     }
 
+    [Theory]
+    [InlineData(32)]
+    [InlineData(4096)]
+    public async Task PublicKeyBytesRoundTripAndCannotBeReusedAcrossProfilesOwnersOrRevocation(int byteCount)
+    {
+        var (alice, subject) = await Person();
+        var (ann, _) = await Person(alice.TenantId);
+        var (bob, _) = await Person();
+        var aliceDevice = await SeedActiveDevice(alice);
+        var annDevice = await SeedActiveDevice(ann);
+        var bobDevice = await SeedActiveDevice(bob);
+        var bytes = RandomNumberGenerator.GetBytes(byteCount);
+        var keyId = await SeedKey(alice, aliceDevice, bytes);
+
+        await using var runtime = Runtime();
+        var store = new MessagingKeyStore(runtime);
+        var stored = await store.ReadKeyAsync(Caller(subject), alice.TenantId, keyId);
+        Assert.NotNull(stored);
+        Assert.Equal(bytes, stored.PublicKeyBytes.ToArray());
+        Assert.Equal(bytes, (await store.ReadActiveKeyAsync(Caller(subject), alice.TenantId))!.PublicKeyBytes.ToArray());
+
+        await using var owner = await Owner();
+        foreach (var status in new[] { "active", "revoked" })
+        {
+            if (status == "revoked")
+                await Sql(owner, "UPDATE amdn_identity.identity_key_records SET status='revoked' WHERE key_id=@id", ("id", keyId));
+
+            foreach (var (person, device) in new[] { (ann, annDevice), (bob, bobDevice) })
+            {
+                foreach (var profile in new[] { Profile, "amdn-mls-candidate/2" })
+                {
+                    var error = await Assert.ThrowsAsync<PostgresException>(() => Sql(owner, """
+                        INSERT INTO amdn_identity.identity_key_records(tenant_id,user_id,device_id,profile,public_key_bytes)
+                        VALUES(@tenant,@user,@device,@profile,@bytes)
+                        """, ("tenant", person.TenantId), ("user", person.UserId), ("device", device), ("profile", profile), ("bytes", bytes)));
+                    Assert.Equal("23505", error.SqlState);
+                    Assert.Equal("identity_keys_public_key_sha256", error.ConstraintName);
+                }
+            }
+        }
+
+        var retained = await store.ReadKeyAsync(Caller(subject), alice.TenantId, keyId);
+        Assert.NotNull(retained);
+        Assert.Equal("revoked", retained.Status);
+        Assert.Equal(bytes, retained.PublicKeyBytes.ToArray());
+        Assert.Null(await store.ReadActiveKeyAsync(Caller(subject), alice.TenantId));
+        var replacementBytes = RandomNumberGenerator.GetBytes(byteCount);
+        var replacementId = await SeedKey(alice, aliceDevice, replacementBytes);
+        var replacement = await store.ReadActiveKeyAsync(Caller(subject), alice.TenantId);
+        Assert.NotNull(replacement);
+        Assert.Equal(replacementId, replacement.KeyId);
+        Assert.Equal(replacementBytes, replacement.PublicKeyBytes.ToArray());
+    }
+
     [Fact]
     public async Task WebAuthnDeviceReplacementAndRevocationAtomicallyRevokeBoundMessagingKeys()
     {
