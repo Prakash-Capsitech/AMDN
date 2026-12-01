@@ -391,6 +391,9 @@ public sealed class AuthorizationAcceptanceTests
 
         var readToken = env.OwnerToken(dualSubject, "postman.read");
         var manageToken = env.OwnerToken(dualSubject, "device.manage", stepUp: true);
+        var operatorToken = env.OperatorToken(env.Operator1, "tenant.provision");
+        using (var allowed = await env.SendProvisioning("POST", "/v1/tenants", operatorToken, "{\"display_name\":\"Before revocation\"}"))
+            Assert.Equal(HttpStatusCode.Created, allowed.StatusCode);
 
         // Revoking device.manage grant in Tenant A denies Tenant A enrollment (403) without breaking Tenant A postman.read or Tenant B enrollment.
         await using (var owner = await env.Owner())
@@ -415,7 +418,7 @@ public sealed class AuthorizationAcceptanceTests
         await using (var owner = await env.Owner())
             await Sql(owner, "UPDATE amdn_identity.platform_grants SET status='revoked' WHERE issuer=@issuer AND subject=@subject",
                 ("issuer", env.OperatorOidc.Issuer), ("subject", env.Operator1));
-        await env.ExpectProvisioningError("POST", "/v1/tenants", env.OperatorToken(env.Operator1, "tenant.provision"), 403, "{\"display_name\":\"Denied\"}");
+        await env.ExpectProvisioningError("POST", "/v1/tenants", operatorToken, 403, "{\"display_name\":\"Denied\"}");
         var tenantC = await env.CreateTenant(env.Operator2, "Tenant Gamma");
         Assert.NotEqual(Guid.Empty, tenantC);
         Assert.Equal(dualA.PostmanId, (await env.ReadPostmanOk(tenantA, readToken)).GetProperty("postman_id").GetGuid());

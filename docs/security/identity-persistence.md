@@ -67,8 +67,9 @@ HTTP test traverses real JWT validation before the actual persistence adapter.
 `IdentityDatabase` creates bounded Npgsql pools with reset-on-close, no multiplexing
 or ambient transaction enlistment, and no parameter/error-detail logging. Each new
 physical connection checks group membership, dangerous role attributes and relation
-ownership within the identity and enrollment schemas. Both identity pools reject
-owner/enrollment/executor membership and are mutually exclusive with each other. Transactions
+ownership, including through role membership, within `amdn_identity` and
+`amdn_enrollment`. Each login must inherit its configured identity group and must
+not belong to the other identity group or the owner/enrollment/executor groups. Transactions
 set context locally, and disposal rolls back on denial, exceptions or cancellation.
 Credential rotation or database privilege changes require pool replacement. Grant
 management remains an administrator trust boundary, not continuous drift detection.

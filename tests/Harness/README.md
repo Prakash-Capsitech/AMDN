@@ -106,10 +106,8 @@ The following acceptance evidence remains pending:
   F1.4 adds device storage/read, internal transactions and the
   [principal/verifier/role probe coverage](#enrollment-authority-evidence) and
   [actual enrollment HTTP coverage](../../docs/security/enrollment-http.md#evidence-and-remaining-work).
-  F1.5 adds [integrated cross-tenant authorization acceptance](../../docs/security/authorization-acceptance.md)
-  combining Provisioning, Gateway owner-read, Gateway enrollment/revocation,
-  runtime metadata stores, separate OIDC issuers/audiences, roles and size-one
-  pools across two tenants and multiple users.
+  The [F1.5 acceptance guide](../../docs/security/authorization-acceptance.md)
+  owns integrated authorization coverage across the implemented F1 surfaces.
   Browser qualification, worker/routing, deployment and complete production integration remain
   pending. P01 is not complete.
 - **P02:** forged broker provenance, device ownership/revocation, receipt ordering,
@@ -193,7 +191,8 @@ replacement and revocation flows, profile and encoding rejection, counter/backup
 checks, replay, foreign owners, normalized-key uniqueness, authority changes and
 interruption. These lower-layer cases use the existing migration owner; the
 [authority cases](#enrollment-authority-evidence) cover the separate application
-execution boundary. Browser integration remains pending.
+execution boundary. See the [browser matrix](../../docs/security/browser-enrollment-qualification.md)
+for browser integration evidence and remaining qualification.
 
 ## Enrollment authority evidence
 
@@ -207,7 +206,6 @@ are tested through test-only HTTPS probes, signed OIDC tokens, actual WebAuthn
 signatures and a separate enrollment login with a one-connection pool. Tests check
 foreign tenants/owners, grant and membership revocation, immutable validation
 evidence, expiry, scoped executor RLS, direct table/helper/role denial and unsafe
-credential rejection. The runner generates eight disposable secrets, including
-the enrollment and overlapping-role logins, and removes them at teardown. This is not deployment of
-public enrollment routes; browser/production enrollment, native N01/N02 and full production
-P01–P03 remain pending.
+credential rejection. See [credential lifecycle](#lifecycle-credentials-and-failures)
+for disposable login setup and teardown, [enrollment HTTP](../../docs/security/enrollment-http.md)
+for public-route coverage and the [evidence scope](#evidence-and-scope) for remaining gates.

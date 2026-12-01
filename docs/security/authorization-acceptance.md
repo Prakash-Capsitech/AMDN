@@ -23,13 +23,13 @@ independent ephemeral HTTPS OIDC issuers/audiences (`amdn-provisioning-api` and
 
 | Scenario | Verified behavior |
 | --- | --- |
-| Two tenants and multi-user isolation | Six memberships across two tenants (including one shared external `(issuer, subject)` with distinct local user/postman IDs) see only their own postman and device metadata; forged `X-Tenant-ID` headers and provider `tenant_id`/`user_id`/`role` claims are ignored |
+| Two tenants and multi-user isolation | Six memberships across two tenants (including one shared external `(issuer, subject)` with distinct local user/postman IDs) resolve their own postmen; five enrolled memberships read their own device metadata; forged `X-Tenant-ID` headers and provider `tenant_id`/`user_id`/`role` claims are ignored |
 | Cross-service and scope separation | Provisioning tokens fail on Gateway (401); Gateway tokens fail on Provisioning (401); `postman.read` cannot invoke enrollment (403); `device.manage` cannot read `/v1/postman` (403); Operator 2 cannot enroll into Operator 1's tenant (404); unimplemented routes remain 404 |
 | Intra-tenant and cross-tenant device negatives | Same-tenant peers and foreign-tenant callers cannot revoke, replace, continue ceremonies for, or read metadata of another user's device; cross-tenant WebAuthn credential ID and public-key reuse both return 409 without disturbing the owning tenant |
 | Device replacement and revocation lifecycle | Replacing Device 1 with Device 2 and then revoking Device 2 advances `identity_version` (`1 -> 2 -> 3 -> 4`), retains revoked attribution in `DeviceMetadataStore`, prevents re-revocation, replacement targeting, old-key proof verification and credential re-enrollment, while leaving peers unaffected |
-| Current membership and lifecycle revocation | Revoking `tenants`, `users`, `memberships` or `postmen` for a multi-tenant user in Tenant A immediately denies previously minted unexpired tokens across `/v1/postman` (404), enrollment begin, in-flight proof completion, revocation begin (404 for inactive tenant/user/membership; 403 for inactive postman), `PersonalPostmanStore`, `DeviceMetadataStore` and direct runtime RLS queries without affecting Tenant B (or Tenant A peers for user-scoped revocations) |
+| Current membership and lifecycle revocation | Revoking `tenants`, `users`, `memberships` or `postmen` for a multi-tenant user in Tenant A immediately denies previously minted unexpired tokens across `/v1/postman` (404), enrollment begin, in-flight replacement registration, revocation begin (404 for inactive tenant/user/membership; 403 for inactive postman), `PersonalPostmanStore`, `DeviceMetadataStore` and direct runtime RLS queries without affecting Tenant B (or Tenant A peers for user-scoped revocations) |
 | Surface- and tenant-scoped grant revocation | Revoking `device_management_grants`, `owner_grants` or `platform_grants` denies only the targeted surface/tenant/operator without affecting unrelated tenants, surfaces or operators |
-| Concurrent size-one pool reuse | Interleaved multi-tenant/multi-user valid requests and denials across `RuntimePool(1)`, `ProvisioningPool(1)` and `EnrollmentDatabase.Pool(1)` reuse the same `pg_backend_pid()` with zero residual `amdn.*` session settings or visible RLS rows |
+| Concurrent size-one pool reuse | Concurrent API and metadata requests reuse the runtime backend with no residual tenant/user/issuer/subject settings or visible postman/device rows; concurrent provisioning requests reuse the provisioning backend; direct enrollment authorization calls reuse a separate enrollment backend with no residual tenant/user/issuer/subject/configuration settings. Gateway enrollment also uses a size-one pool, but its backend PID is not inspected |
 | Role separation and pool guards | All three guarded pools (`RuntimePool`, `ProvisioningPool`, `EnrollmentDatabase.Pool`) reject foreign logins; both identity pools reject a disposable login inheriting both runtime and provisioner roles and otherwise-valid logins owning a table in either `amdn_identity` or `amdn_enrollment`, with successful opens before ownership and after cleanup; all 17 `amdn_identity` data tables enforce `ENABLE` + `FORCE ROW LEVEL SECURITY`; no login or group role holds `SUPERUSER`/`BYPASSRLS`/`CREATEROLE`/`CREATEDB`/`REPLICATION`; cross-boundary `SET ROLE`, table and function calls return `42501` |
 
 ## Reproduce locally
@@ -43,9 +43,10 @@ make harness-test
 make security-tools security
 ```
 
-`make verify` additionally verifies default-closed Gateway behavior for
-unimplemented routes (`/v1/messages`, `/v1/inbox`, `/v1/directory`,
-`/v1/postman`, `/v1/postman/policy`, `/v1/postman/audit`).
+`make verify` additionally checks 404 responses for unimplemented Gateway routes
+(`/v1/messages`, `/v1/inbox`, `/v1/directory`, `/v1/postman/policy`,
+`/v1/postman/audit`) and for the implemented `/v1/postman` route while
+`IdentityApi` is disabled by default.
 
 ## Remaining boundaries and pending gates
 
