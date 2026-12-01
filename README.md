@@ -27,7 +27,10 @@ adds explicit migration-owner SQL commands for configuration and management gran
 commands to Gateway, disabled by default and exercised with synthetic signed proofs.
 [Browser enrollment adapter](clients/web/README.md) adds bounded WebAuthn options,
 proof projection and explicit retry, with a [local browser matrix](docs/security/browser-enrollment-qualification.md)
-and native virtual-authenticator harness.
+and native virtual-authenticator harness. F1.5 adds
+[integrated authorization acceptance](docs/security/authorization-acceptance.md)
+across Provisioning, Gateway owner-read and enrollment/revocation, runtime
+metadata stores, roles and size-one pools for two tenants and multiple users.
 Full enrollment UI, policy-mutation APIs, message delivery, production encryption, a complete web application and
 production deployment are not implemented.
 An isolated synthetic [MLS experiment](clients/crypto/README.md) runs in Node and

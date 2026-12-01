@@ -34,6 +34,11 @@ public sealed class GatewayBootstrapTests : IClassFixture<WebApplicationFactory<
     [InlineData("/__test/token")]
     [InlineData("/__test/default")]
     [InlineData("/__test/fallback")]
+    [InlineData("/v1/postman")]
+    [InlineData("/v1/inbox")]
+    [InlineData("/v1/directory")]
+    [InlineData("/v1/postman/policy")]
+    [InlineData("/v1/postman/audit")]
     [InlineData("/unimplemented.json")]
     public async Task TestProbesAreNotDeployedAndUnknownRoutesRemainNotFound(string path)
     {

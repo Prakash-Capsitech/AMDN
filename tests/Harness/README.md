@@ -106,6 +106,10 @@ The following acceptance evidence remains pending:
   F1.4 adds device storage/read, internal transactions and the
   [principal/verifier/role probe coverage](#enrollment-authority-evidence) and
   [actual enrollment HTTP coverage](../../docs/security/enrollment-http.md#evidence-and-remaining-work).
+  F1.5 adds [integrated cross-tenant authorization acceptance](../../docs/security/authorization-acceptance.md)
+  combining Provisioning, Gateway owner-read, Gateway enrollment/revocation,
+  runtime metadata stores, separate OIDC issuers/audiences, roles and size-one
+  pools across two tenants and multiple users.
   Browser qualification, worker/routing, deployment and complete production integration remain
   pending. P01 is not complete.
 - **P02:** forged broker provenance, device ownership/revocation, receipt ordering,
