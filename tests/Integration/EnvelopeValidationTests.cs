@@ -35,7 +35,34 @@ public sealed class EnvelopeValidationTests
         Assert.Equal(SyntheticProfile, allowed.Submission.Payload.EncryptionProfile);
         Assert.Equal([0, 1, 2, 3], allowed.Submission.Payload.Ciphertext.ToArray());
         Assert.Equal(SHA256.HashData([0, 1, 2, 3]), allowed.Submission.Payload.CiphertextSha256.ToArray());
-        Assert.Equal(MessageSubmissionParser.ComputeRequestDigest(bytes), allowed.Submission.RequestDigest.ToArray());
+        Assert.Equal(SHA256.HashData([.. "message.send\n"u8, .. bytes]), allowed.Submission.RequestDigest.ToArray());
+    }
+
+    [Fact]
+    public void RequestDigestBindsExactBytesDespiteEquivalentParsedFields()
+    {
+        var bytes = BuildSubmissionBytes();
+        byte[] spacedBytes = [.. bytes, (byte)' ', (byte)'\n'];
+        var original = MessageSubmissionParser.Parse(bytes, Admission, CandidatePolicy);
+        var spaced = MessageSubmissionParser.Parse(spacedBytes, Admission, CandidatePolicy);
+
+        Assert.True(original.IsValid);
+        Assert.True(spaced.IsValid);
+        Assert.NotNull(original.Submission);
+        Assert.NotNull(spaced.Submission);
+        Assert.Equal(original.Submission.Version, spaced.Submission.Version);
+        Assert.Equal(original.Submission.ClientMessageId, spaced.Submission.ClientMessageId);
+        Assert.Equal(original.Submission.ConversationId, spaced.Submission.ConversationId);
+        Assert.Equal(original.Submission.Recipient, spaced.Submission.Recipient);
+        Assert.Equal(original.Submission.CreatedAt, spaced.Submission.CreatedAt);
+        Assert.Equal(original.Submission.ExpiresAt, spaced.Submission.ExpiresAt);
+        Assert.Equal(original.Submission.Payload.ContentType, spaced.Submission.Payload.ContentType);
+        Assert.Equal(original.Submission.Payload.EncryptionProfile, spaced.Submission.Payload.EncryptionProfile);
+        Assert.Equal(original.Submission.Payload.Ciphertext.ToArray(), spaced.Submission.Payload.Ciphertext.ToArray());
+        Assert.Equal(original.Submission.Payload.CiphertextSha256.ToArray(), spaced.Submission.Payload.CiphertextSha256.ToArray());
+        Assert.Equal(SHA256.HashData([.. "message.send\n"u8, .. bytes]), original.Submission.RequestDigest.ToArray());
+        Assert.Equal(SHA256.HashData([.. "message.send\n"u8, .. spacedBytes]), spaced.Submission.RequestDigest.ToArray());
+        Assert.False(original.Submission.RequestDigest.Span.SequenceEqual(spaced.Submission.RequestDigest.Span));
     }
 
     [Fact]
@@ -49,8 +76,11 @@ public sealed class EnvelopeValidationTests
             profile: CandidateProfile,
             ciphertext: encoded,
             expiresAt: "2026-11-13T10:00:00Z");
+        var maximumBody = new byte[262144];
+        Array.Fill(maximumBody, (byte)' ');
+        body.CopyTo(maximumBody, 0);
 
-        var result = MessageSubmissionParser.Parse(body, Admission, CandidatePolicy);
+        var result = MessageSubmissionParser.Parse(maximumBody, Admission, CandidatePolicy);
         Assert.True(result.IsValid);
         Assert.NotNull(result.Submission);
         Assert.Equal(ciphertext, result.Submission.Payload.Ciphertext.ToArray());
@@ -61,22 +91,17 @@ public sealed class EnvelopeValidationTests
     [Fact]
     public void OversizedBodyAndOversizedCiphertextReturn413()
     {
-        var hugeBody = new byte[EnvelopeValidationPolicy.ContractMaximumBodyBytes + 1];
+        var hugeBody = new byte[262145];
         Array.Fill(hugeBody, (byte)' ');
         var bodyResult = MessageSubmissionParser.Parse(hugeBody, Admission, CandidatePolicy);
         Assert.Equal(EnvelopeValidationError.BodyTooLarge, bodyResult.Error);
         Assert.Equal(413, bodyResult.ProblemStatusCode);
 
-        var oversizedCiphertext = RandomNumberGenerator.GetBytes(EnvelopeValidationPolicy.ContractMaximumCiphertextBytes + 1);
+        var oversizedCiphertext = RandomNumberGenerator.GetBytes(131073);
         var oversizedBody = BuildSubmissionBytes(ciphertext: MessageSubmissionParser.EncodeBase64Url(oversizedCiphertext));
         var ctResult = MessageSubmissionParser.Parse(oversizedBody, Admission, CandidatePolicy);
         Assert.Equal(EnvelopeValidationError.CiphertextTooLarge, ctResult.Error);
         Assert.Equal(413, ctResult.ProblemStatusCode);
-
-        // Tighter custom policy ceiling also rejects cleanly with 413.
-        var tightPolicy = new EnvelopeValidationPolicy([CandidateProfile], maximumBodyBytes: 2048, maximumCiphertextBytes: 16);
-        var smallOver = BuildSubmissionBytes(ciphertext: MessageSubmissionParser.EncodeBase64Url(RandomNumberGenerator.GetBytes(17)));
-        Assert.Equal(EnvelopeValidationError.CiphertextTooLarge, MessageSubmissionParser.Parse(smallOver, Admission, tightPolicy).Error);
     }
 
     [Fact]
@@ -90,9 +115,85 @@ public sealed class EnvelopeValidationTests
         byte[] withBom = [0xEF, 0xBB, 0xBF, .. valid];
         Assert.Equal(EnvelopeValidationError.InvalidEncoding, MessageSubmissionParser.Parse(withBom, Admission, CandidatePolicy).Error);
 
-        // Trailing comma and comment are forbidden.
-        var withTrailingComma = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(valid).Replace("\"amdn-envelope/1\",", "\"amdn-envelope/1\", /*comment*/ "));
-        Assert.Equal(EnvelopeValidationError.InvalidEncoding, MessageSubmissionParser.Parse(withTrailingComma, Admission, CandidatePolicy).Error);
+        var withComment = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(valid).Replace("\"amdn-envelope/1\",", "\"amdn-envelope/1\", /*comment*/ "));
+        var commentResult = MessageSubmissionParser.Parse(withComment, Admission, CandidatePolicy);
+        Assert.Equal(EnvelopeValidationError.InvalidEncoding, commentResult.Error);
+        Assert.Equal(400, commentResult.ProblemStatusCode);
+    }
+
+    [Fact]
+    public void JsonTrailingCommaIsRejected()
+    {
+        var valid = Encoding.UTF8.GetString(BuildSubmissionBytes());
+        var body = Encoding.UTF8.GetBytes(valid[..^1] + ",}");
+
+        var result = MessageSubmissionParser.Parse(body, Admission, CandidatePolicy);
+
+        Assert.Equal(EnvelopeValidationError.InvalidEncoding, result.Error);
+        Assert.Equal(400, result.ProblemStatusCode);
+    }
+
+    [Fact]
+    public void JsonNestingBeyondEightLevelsIsRejected()
+    {
+        var doc = JsonNode.Parse(BuildSubmissionBytes())!.AsObject();
+        doc["payload"]!["ciphertext"] = JsonNode.Parse(new string('[', 7) + "0" + new string(']', 7));
+
+        var result = MessageSubmissionParser.Parse(JsonSerializer.SerializeToUtf8Bytes(doc), Admission, CandidatePolicy);
+
+        Assert.Equal(EnvelopeValidationError.InvalidEncoding, result.Error);
+        Assert.Equal(400, result.ProblemStatusCode);
+    }
+
+    [Theory]
+    [InlineData("version")]
+    [InlineData("client_message_id")]
+    [InlineData("conversation_id")]
+    [InlineData("created_at")]
+    [InlineData("expires_at")]
+    [InlineData("address")]
+    [InlineData("expected_device_id")]
+    [InlineData("expected_key_id")]
+    [InlineData("content_type")]
+    [InlineData("encryption_profile")]
+    [InlineData("ciphertext")]
+    public void UnpairedSurrogatesInStringValuesReturnInvalidEncoding(string field)
+    {
+        var doc = JsonNode.Parse(BuildSubmissionBytes())!.AsObject();
+        if (field is "address" or "expected_device_id" or "expected_key_id")
+            doc["recipient"]![field] = "invalid-unicode";
+        else if (field is "content_type" or "encryption_profile" or "ciphertext")
+            doc["payload"]![field] = "invalid-unicode";
+        else
+            doc[field] = "invalid-unicode";
+
+        foreach (var escape in new[] { "\\uD800", "\\uDC00" })
+        {
+            var body = Encoding.UTF8.GetBytes(doc.ToJsonString().Replace("invalid-unicode", escape));
+            var result = MessageSubmissionParser.Parse(body, Admission, CandidatePolicy);
+
+            Assert.Equal(EnvelopeValidationError.InvalidEncoding, result.Error);
+            Assert.Equal(400, result.ProblemStatusCode);
+            Assert.Null(result.Submission);
+        }
+    }
+
+    [Theory]
+    [InlineData("version")]
+    [InlineData("address")]
+    [InlineData("ciphertext")]
+    public void UnpairedSurrogatesInPropertyNamesReturnInvalidEncoding(string field)
+    {
+        var valid = Encoding.UTF8.GetString(BuildSubmissionBytes());
+        foreach (var escape in new[] { "\\uD800", "\\uDC00" })
+        {
+            var body = Encoding.UTF8.GetBytes(valid.Replace($"\"{field}\":", $"\"{escape}\":"));
+            var result = MessageSubmissionParser.Parse(body, Admission, CandidatePolicy);
+
+            Assert.Equal(EnvelopeValidationError.InvalidEncoding, result.Error);
+            Assert.Equal(400, result.ProblemStatusCode);
+            Assert.Null(result.Submission);
+        }
     }
 
     [Theory]
@@ -209,11 +310,6 @@ public sealed class EnvelopeValidationTests
         Assert.Empty(EnvelopeValidationPolicy.DefaultFailClosed.AllowedEncryptionProfiles);
         Assert.Throws<ArgumentException>(() => new EnvelopeValidationPolicy(["BAD/1"]));
         Assert.Throws<ArgumentException>(() => new EnvelopeValidationPolicy([CandidateProfile, CandidateProfile]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new EnvelopeValidationPolicy([CandidateProfile], maximumBodyBytes: 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new EnvelopeValidationPolicy([CandidateProfile], maximumBodyBytes: EnvelopeValidationPolicy.ContractMaximumBodyBytes + 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new EnvelopeValidationPolicy([CandidateProfile], maximumCiphertextBytes: EnvelopeValidationPolicy.ContractMaximumCiphertextBytes + 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new EnvelopeValidationPolicy([CandidateProfile], maximumExpiryHorizon: TimeSpan.Zero));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new EnvelopeValidationPolicy([CandidateProfile], maximumExpiryHorizon: TimeSpan.FromHours(25)));
 
         var id = Guid.NewGuid();
         var acked = new MessageStatusProjection(id, DeliveryState.DeviceAcked, 4, Admission, Admission.AddSeconds(5));

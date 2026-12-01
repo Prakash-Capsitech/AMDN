@@ -35,36 +35,21 @@ public static partial class MessageSubmissionParser
     {
         ArgumentNullException.ThrowIfNull(policy);
         if (bodyBytes.Length == 0) return EnvelopeValidationResult.Failure(EnvelopeValidationError.InvalidEncoding);
-        if (bodyBytes.Length > policy.MaximumBodyBytes) return EnvelopeValidationResult.Failure(EnvelopeValidationError.BodyTooLarge);
+        if (bodyBytes.Length > EnvelopeValidationPolicy.ContractMaximumBodyBytes) return EnvelopeValidationResult.Failure(EnvelopeValidationError.BodyTooLarge);
         if (bodyBytes.Length >= 3 && bodyBytes[0] == 0xEF && bodyBytes[1] == 0xBB && bodyBytes[2] == 0xBF)
             return EnvelopeValidationResult.Failure(EnvelopeValidationError.InvalidEncoding);
 
         try
         {
             _ = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetCharCount(bodyBytes);
-        }
-        catch (DecoderFallbackException)
-        {
-            return EnvelopeValidationResult.Failure(EnvelopeValidationError.InvalidEncoding);
-        }
 
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(bodyBytes.ToArray(), new JsonDocumentOptions
+            using var document = JsonDocument.Parse(bodyBytes.ToArray(), new JsonDocumentOptions
             {
                 AllowTrailingCommas = false,
                 CommentHandling = JsonCommentHandling.Disallow,
                 MaxDepth = 8
             });
-        }
-        catch (JsonException)
-        {
-            return EnvelopeValidationResult.Failure(EnvelopeValidationError.InvalidEncoding);
-        }
 
-        using (document)
-        {
             var root = document.RootElement;
             if (!HasUniqueObjectNames(root) || !HasExactFields(root, RootFields))
                 return EnvelopeValidationResult.Failure(EnvelopeValidationError.InvalidStructure);
@@ -87,7 +72,7 @@ public static partial class MessageSubmissionParser
                 || !TryGetString(payload, "ciphertext", out var ciphertextEncoded))
                 return EnvelopeValidationResult.Failure(EnvelopeValidationError.InvalidStructure);
 
-            var maxEncodedCiphertext = (int)(((long)policy.MaximumCiphertextBytes * 8 + 5) / 6);
+            var maxEncodedCiphertext = (EnvelopeValidationPolicy.ContractMaximumCiphertextBytes * 8 + 5) / 6;
             if (ciphertextEncoded.Length > maxEncodedCiphertext)
                 return EnvelopeValidationResult.Failure(EnvelopeValidationError.CiphertextTooLarge);
 
@@ -107,10 +92,10 @@ public static partial class MessageSubmissionParser
                 return EnvelopeValidationResult.Failure(EnvelopeValidationError.UnapprovedEncryptionProfile);
 
             var admittedUtc = admissionTime.ToUniversalTime();
-            if (expiresAt <= admittedUtc || expiresAt > admittedUtc + policy.MaximumExpiryHorizon)
+            if (expiresAt <= admittedUtc || expiresAt > admittedUtc + EnvelopeValidationPolicy.ContractMaximumExpiryHorizon)
                 return EnvelopeValidationResult.Failure(EnvelopeValidationError.InvalidExpiry);
 
-            var decoded = DecodeCanonicalBase64Url(ciphertextEncoded, policy.MaximumCiphertextBytes);
+            var decoded = DecodeCanonicalBase64Url(ciphertextEncoded);
             if (decoded.Error != EnvelopeValidationError.None)
                 return EnvelopeValidationResult.Failure(decoded.Error);
 
@@ -128,6 +113,10 @@ public static partial class MessageSubmissionParser
                 new EncryptedPayload(contentType, encryptionProfile, ciphertextBytes, ciphertextSha256),
                 requestDigest));
         }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or DecoderFallbackException or FormatException)
+        {
+            return EnvelopeValidationResult.Failure(EnvelopeValidationError.InvalidEncoding);
+        }
     }
 
     public static byte[] ComputeRequestDigest(ReadOnlySpan<byte> bodyBytes)
@@ -142,12 +131,9 @@ public static partial class MessageSubmissionParser
     public static string EncodeBase64Url(ReadOnlySpan<byte> bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private static (EnvelopeValidationError Error, byte[]? Bytes) DecodeCanonicalBase64Url(string text, int maximumBytes)
+    private static (EnvelopeValidationError Error, byte[]? Bytes) DecodeCanonicalBase64Url(string text)
     {
         if (text.Length == 0) return (EnvelopeValidationError.InvalidField, null);
-        // Check encoded length before allocating decode buffers.
-        var maxEncoded = (int)(((long)maximumBytes * 8 + 5) / 6);
-        if (text.Length > maxEncoded) return (EnvelopeValidationError.CiphertextTooLarge, null);
         if (text.Length % 4 == 1) return (EnvelopeValidationError.InvalidField, null);
         foreach (var c in text)
             if (!(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return (EnvelopeValidationError.InvalidField, null);
@@ -158,7 +144,7 @@ public static partial class MessageSubmissionParser
         catch (FormatException) { return (EnvelopeValidationError.InvalidField, null); }
 
         if (bytes.Length == 0) return (EnvelopeValidationError.InvalidField, null);
-        if (bytes.Length > maximumBytes) return (EnvelopeValidationError.CiphertextTooLarge, null);
+        if (bytes.Length > EnvelopeValidationPolicy.ContractMaximumCiphertextBytes) return (EnvelopeValidationError.CiphertextTooLarge, null);
         // Round-trip equality rejects non-zero trailing bits in the final base64url character.
         if (EncodeBase64Url(bytes) != text) return (EnvelopeValidationError.InvalidField, null);
         return (EnvelopeValidationError.None, bytes);

@@ -19,7 +19,7 @@ cryptography adapter is enabled in this slice.
   (`\A[a-z][a-z0-9-]{0,58}/[1-9][0-9]{0,3}\z`, 3–64 ASCII bytes, the
   intersection of [openapi.json](../protocols/openapi.json) and
   [migration 008](messaging-key-persistence.md)) with no duplicates.
-- Contract ceilings cannot be exceeded: body `<= 262,144` bytes (256 KiB),
+- Fixed contract ceilings apply to every policy: body `<= 262,144` bytes (256 KiB),
   decoded ciphertext `<= 131,072` bytes (128 KiB, at most 174,763 canonical
   unpadded base64url characters) and expiry horizon `<= 24` hours.
 
@@ -30,10 +30,11 @@ validates exact UTF-8 request bytes and returns only a fixed
 `EnvelopeValidationError` code (never echoing ciphertext, addresses or raw
 JSON):
 
-- **Bounds (`413`):** rejects raw bodies exceeding `MaximumBodyBytes` before
+- **Bounds (`413`):** rejects raw bodies exceeding `ContractMaximumBodyBytes` before
   JSON parsing and rejects encoded/decoded ciphertext exceeding
-  `MaximumCiphertextBytes` before allocating oversized decode buffers.
+  `ContractMaximumCiphertextBytes` before allocating oversized decode buffers.
 - **Encoding & JSON (`400`):** rejects empty bodies, invalid UTF-8, UTF-8 BOMs,
+  unpaired Unicode surrogate escapes in property names or string values,
   trailing commas, comments, nesting depth over 8, non-object roots, duplicate
   keys (including `\uXXXX` Unicode-escaped duplicates at any depth), missing
   required fields, wrong JSON value types and any unknown field (including
@@ -48,7 +49,7 @@ JSON):
   ciphertext verified by round-trip re-encoding (rejecting padding, `+`/`/`,
   length `% 4 == 1`, empty bytes and non-zero trailing bits).
 - **Expiry & digests:** requires `expires_at > admissionTime` and
-  `expires_at <= admissionTime + MaximumExpiryHorizon` (`InvalidExpiry`),
+  `expires_at <= admissionTime + ContractMaximumExpiryHorizon` (`InvalidExpiry`),
   computes `CiphertextSha256` and exact-byte idempotency
   `RequestDigest = SHA256("message.send\n" || bodyBytes)`.
 - **Domain projections:** [EnvelopeModels.cs](../../src/Messaging/Envelopes/EnvelopeModels.cs)
@@ -61,7 +62,9 @@ JSON):
 - `make verify` runs [EnvelopeValidationTests.cs](../../tests/Integration/EnvelopeValidationTests.cs)
   covering the contract example under default fail-closed vs opt-in policies,
   maximum 128 KiB ciphertext round-trip, `413` body/ciphertext bounds, encoding
-  and BOM rejection, forged/plaintext/duplicate/escaped-duplicate rejection,
+  and BOM rejection, Unicode-unescaping failures, comments, trailing commas,
+  excessive JSON depth, exact-byte digests across whitespace changes,
+  forged/plaintext/duplicate/escaped-duplicate rejection,
   canonical UUID/address/timestamp/base64url checks, expiry boundaries and
   `MessageStatusProjection` invariants.
 - This slice does not persist envelopes or outbox events (F2.3), expose HTTP
