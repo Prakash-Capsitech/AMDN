@@ -95,6 +95,8 @@ that guide's administrator bootstrap and separate credential requirements before
 applying it. Migration 006 adds [trusted enrollment administration](enrollment-administration.md).
 See the [HTTP deployment guide](enrollment-http.md#configuration-and-deployment)
 for the migration prerequisite to enabling enrollment routes.
+Migration 008 adds the [messaging-key and address storage foundation](messaging-key-persistence.md)
+with no application write privileges.
 Applied migrations remain unchanged. Reapplying the same version is a no-op; a changed applied checksum
 fails. Later schema changes need new versioned migrations, not edits to applied SQL.
 There is no automatic Gateway migration or deployment CLI. F1.3 adds explicit
