@@ -1,4 +1,4 @@
-agent: codex
+agent: [antigravity, codex]
 
 commands:
   prepare: "dotnet restore AMDN.sln --locked-mode && make crypto-restore && make contracts-restore"
