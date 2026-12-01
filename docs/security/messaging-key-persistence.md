@@ -106,8 +106,10 @@ explicit opt-in profile allowlists.
   **synthetic storage setup**, not a live key-binding ceremony or public
   directory API.
 
-Key-binding proof ceremonies, explicit opt-in profile allowlists, envelope
-validation, message persistence/outbox, client `ts-mls` integration, independent
-peer verification UI, Proposed [ADRs](../adr/README.md), E01–E06, A01–A07,
-[P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
-[native checks N01/N02](agent-safety.md#pending-native-checks) remain open.
+See [F2.2 envelope validation](envelope-validation.md) for the subsequent
+pure-domain parser and fail-closed profile allowlist policy, and the
+[F2 plan](../plan/f2.md) for remaining F2 slices. Key-binding proof ceremonies,
+message persistence/outbox, HTTP messaging/directory routes, client `ts-mls`
+integration, independent peer verification UI, Proposed [ADRs](../adr/README.md),
+E01–E06, A01–A07, [P01–P03](../../tests/Harness/README.md#evidence-and-scope)
+and [native checks N01/N02](agent-safety.md#pending-native-checks) remain open.

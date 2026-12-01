@@ -32,7 +32,9 @@ and native virtual-authenticator harness. F1.5 adds
 across Provisioning, Gateway owner-read and enrollment/revocation, runtime
 metadata stores, roles and size-one pools for two tenants and multiple users. F2.1 begins with the
 [messaging-key and address storage foundation](docs/security/messaging-key-persistence.md)
-(migration 008 and scoped runtime reads, with no application write privileges).
+(migration 008 and scoped runtime reads, with no application write privileges),
+and F2.2 adds [envelope validation and messaging domain contracts](docs/security/envelope-validation.md)
+with a fail-closed encryption-profile allowlist.
 Full enrollment UI, key-binding ceremonies, policy-mutation APIs, message delivery, production encryption, a complete web application and
 production deployment are not implemented.
 An isolated synthetic [MLS experiment](clients/crypto/README.md) runs in Node and
