@@ -8,8 +8,9 @@ is a separate first-party module with virtual-authenticator evidence.
 
 ## Configuration and deployment
 
-Apply roles and migrations 001–007 explicitly with the migration runner. Do not
-run migrations at application startup. Use the
+Enrollment requires migration 007. Apply roles and pending migrations explicitly
+using the [migration deployment procedure](identity-persistence.md#applying-migrations);
+do not run migrations at application startup. Use the
 [audited administrator commands](enrollment-administration.md) to create an enabled
 RP configuration and a finite management grant. Give Gateway a distinct login
 inheriting only `amdn_identity_enrollment`, with no SET membership in its executor

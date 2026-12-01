@@ -45,6 +45,8 @@ through trusted migration-owner SQL commands, with no application administration
 Migration 007 adds the [opt-in HTTP boundary](docs/security/enrollment-http.md),
 its membership/grant preflight and locked public-option snapshots. Apply it before
 enabling EnrollmentApi; the guarded pool requires all five execute-only entries.
+Migration 008 adds the [messaging-key and address storage foundation](docs/security/messaging-key-persistence.md)
+with forced RLS, atomic device-revocation key cascade and no application write privileges.
 PDF exports are ignored; retain source documents and do not commit generated PDFs.
 
 The OIDC integration cases use loopback HTTP plus an ephemeral HTTPS issuer and

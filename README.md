@@ -30,8 +30,10 @@ proof projection and explicit retry, with a [local browser matrix](docs/security
 and native virtual-authenticator harness. F1.5 adds
 [integrated authorization acceptance](docs/security/authorization-acceptance.md)
 across Provisioning, Gateway owner-read and enrollment/revocation, runtime
-metadata stores, roles and size-one pools for two tenants and multiple users.
-Full enrollment UI, policy-mutation APIs, message delivery, production encryption, a complete web application and
+metadata stores, roles and size-one pools for two tenants and multiple users. F2.1 begins with the
+[messaging-key and address storage foundation](docs/security/messaging-key-persistence.md)
+(migration 008 and scoped runtime reads, with no application write privileges).
+Full enrollment UI, key-binding ceremonies, policy-mutation APIs, message delivery, production encryption, a complete web application and
 production deployment are not implemented.
 An isolated synthetic [MLS experiment](clients/crypto/README.md) runs in Node and
 Chrome; it is not an application encryption adapter. The separate
@@ -93,7 +95,7 @@ It has no delivery handlers yet.
 | docs | Architecture, decisions, security, protocols and F0 acceptance |
 
 Start with the [ADR register](docs/adr/README.md),
-[architecture](docs/architecture/overview.md), and [F0 backlog](docs/plan/f0.md), and [F1 implementation slices](docs/plan/f1.md).
+[architecture](docs/architecture/overview.md), [F0 backlog](docs/plan/f0.md), [F1 implementation slices](docs/plan/f1.md) and [F2 implementation slices](docs/plan/f2.md).
 The [F0.4 contract draft](docs/protocols/README.md) adds identity, authorization,
 OpenAPI and delivery-state proposals with executable consistency checks. It does
 not expose new Gateway endpoints or close the architecture/crypto review gates.

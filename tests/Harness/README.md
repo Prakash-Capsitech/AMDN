@@ -108,6 +108,8 @@ The following acceptance evidence remains pending:
   [actual enrollment HTTP coverage](../../docs/security/enrollment-http.md#evidence-and-remaining-work).
   The [F1.5 acceptance guide](../../docs/security/authorization-acceptance.md)
   owns integrated authorization coverage across the implemented F1 surfaces.
+  The [F2.1 messaging-key guide](../../docs/security/messaging-key-persistence.md)
+  owns migration 008 storage, scoped runtime reads and atomic device-revocation key cascade.
   Browser qualification, worker/routing, deployment and complete production integration remain
   pending. P01 is not complete.
 - **P02:** forged broker provenance, device ownership/revocation, receipt ordering,

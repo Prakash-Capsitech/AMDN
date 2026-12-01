@@ -52,8 +52,7 @@ admission or delivery time.
 | tenant_memberships | (T, issuer, subject), unique (T, user_id) | role, status, membership_version; no email matching |
 | postman_principals | (T, postman_id), unique active (T, owner_user_id) | owner, state, policy_version; logical identity, no private runtime state |
 | devices / device_subjects | See [device storage](../security/device-persistence.md#records-and-constraints) | The storage guide owns retained bindings, versions, lifecycle and uniqueness constraints |
-| identity_key_records | (T, key_id) | device FK, profile, immutable public bytes, version, revoked_at; no private material |
-| communication_addresses | normalized address | narrow directory projection of postman/device/key IDs; verification and lifecycle version; no inbox/history read |
+| identity_key_records / communication_addresses | See [messaging-key and address storage](../security/messaging-key-persistence.md#records-constraints-and-device-revocation-cascade) | The storage guide owns retained bindings, fingerprints, lifecycle and uniqueness constraints; directory resolution remains pending |
 | conversations | (T, conversation_view_id) | local owner and client correlation UUID; not a global authorization key |
 | conversation_participants | (T, conversation_view_id, participant_ref) | locally authorized participant projection; no remote private-history FK |
 | envelopes | (sender_T, envelope_id); unique (sender_T, sender_user_id, client_message_id) | immutable sender/device/key binding, recipient snapshot, ciphertext/profile, accepted_at, expires_at |

@@ -549,7 +549,7 @@ public sealed class AuthorizationAcceptanceTests
         }
 
         // Verify all logins and group roles lack superuser/BYPASSRLS/CREATEROLE/CREATEDB/REPLICATION,
-        // and all 17 data tables in amdn_identity have ENABLE + FORCE ROW LEVEL SECURITY.
+        // and all 19 data tables in amdn_identity have ENABLE + FORCE ROW LEVEL SECURITY.
         await using (var migrator = new NpgsqlConnection(_state.IdentityConnection("migrator")))
         {
             await migrator.OpenAsync();
@@ -560,7 +560,7 @@ public sealed class AuthorizationAcceptanceTests
                   'amdn_identity_owner','amdn_identity_runtime','amdn_identity_provisioner','amdn_identity_enrollment','amdn_identity_ceremony_executor')
                   AND (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication)
                 """));
-            Assert.Equal(17L, await Sql(migrator, """
+            Assert.Equal(19L, await Sql(migrator, """
                 SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
                 WHERE n.nspname='amdn_identity' AND c.relkind='r' AND c.relname<>'schema_migrations'
                   AND c.relrowsecurity AND c.relforcerowsecurity
