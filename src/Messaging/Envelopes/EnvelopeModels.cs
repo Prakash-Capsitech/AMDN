@@ -1,0 +1,146 @@
+namespace AMDN.Messaging.Envelopes;
+
+public enum DeliveryState
+{
+    Accepted,
+    Queued,
+    InboxStored,
+    DeviceAcked,
+    Expired,
+    Failed
+}
+
+public enum DeliveryFailureReason
+{
+    None,
+    Expired,
+    PolicyDenied,
+    IdentityChanged,
+    RetryExhausted,
+    RoutingUnavailable
+}
+
+public enum EnvelopeValidationError
+{
+    None,
+    BodyTooLarge,
+    CiphertextTooLarge,
+    InvalidEncoding,
+    InvalidStructure,
+    InvalidField,
+    InvalidExpiry,
+    UnapprovedEncryptionProfile
+}
+
+// Recipient routing target plus expected immutable device/key binding.
+public sealed record RecipientSnapshot(string NormalizedAddress, Guid ExpectedDeviceId, Guid ExpectedKeyId);
+
+// Opaque sealed payload metadata; never holds plaintext or private keys.
+public sealed record EncryptedPayload(string ContentType, string EncryptionProfile,
+    ReadOnlyMemory<byte> Ciphertext, ReadOnlyMemory<byte> CiphertextSha256);
+
+// Validated client submission plus exact-byte idempotency digest.
+// Sender identity and server envelope ID are always derived separately on the server.
+public sealed record ValidatedMessageSubmission(
+    string Version,
+    Guid ClientMessageId,
+    Guid ConversationId,
+    RecipientSnapshot Recipient,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt,
+    EncryptedPayload Payload,
+    ReadOnlyMemory<byte> RequestDigest);
+
+// Server-derived authenticated sender identity; never constructed from request JSON.
+public sealed record EnvelopeSender
+{
+    public Guid TenantId { get; }
+    public Guid UserId { get; }
+    public Guid PostmanId { get; }
+    public Guid DeviceId { get; }
+    public Guid KeyId { get; }
+
+    public EnvelopeSender(Guid tenantId, Guid userId, Guid postmanId, Guid deviceId, Guid keyId)
+    {
+        if (tenantId == Guid.Empty) throw new ArgumentException("Tenant ID must be non-empty.", nameof(tenantId));
+        if (userId == Guid.Empty) throw new ArgumentException("User ID must be non-empty.", nameof(userId));
+        if (postmanId == Guid.Empty) throw new ArgumentException("Postman ID must be non-empty.", nameof(postmanId));
+        if (deviceId == Guid.Empty) throw new ArgumentException("Device ID must be non-empty.", nameof(deviceId));
+        if (keyId == Guid.Empty) throw new ArgumentException("Key ID must be non-empty.", nameof(keyId));
+        (TenantId, UserId, PostmanId, DeviceId, KeyId) = (tenantId, userId, postmanId, deviceId, keyId);
+    }
+}
+
+// Server admission projection matching the OpenAPI Accepted schema.
+public sealed record AcceptedEnvelope
+{
+    public Guid EnvelopeId { get; }
+    public string State => "ACCEPTED";
+    public DateTimeOffset AcceptedAt { get; }
+
+    public AcceptedEnvelope(Guid envelopeId, DateTimeOffset acceptedAt)
+    {
+        if (envelopeId == Guid.Empty) throw new ArgumentException("Envelope ID must be non-empty.", nameof(envelopeId));
+        EnvelopeId = envelopeId;
+        AcceptedAt = acceptedAt.ToUniversalTime();
+    }
+}
+
+// Sender-visible status projection enforcing the OpenAPI MessageStatus allOf invariants.
+public sealed record MessageStatusProjection
+{
+    public Guid EnvelopeId { get; }
+    public DeliveryState State { get; }
+    public long StateVersion { get; }
+    public DateTimeOffset AcceptedAt { get; }
+    public DateTimeOffset UpdatedAt { get; }
+    public bool Delivered { get; }
+    public DeliveryFailureReason Reason { get; }
+
+    public MessageStatusProjection(Guid envelopeId, DeliveryState state, long stateVersion,
+        DateTimeOffset acceptedAt, DateTimeOffset updatedAt, DeliveryFailureReason reason = DeliveryFailureReason.None)
+    {
+        if (envelopeId == Guid.Empty) throw new ArgumentException("Envelope ID must be non-empty.", nameof(envelopeId));
+        if (stateVersion is < 1 or > 9007199254740991) throw new ArgumentOutOfRangeException(nameof(stateVersion));
+        if (updatedAt < acceptedAt) throw new ArgumentException("Updated time cannot precede acceptance time.", nameof(updatedAt));
+        ValidateStateAndReason(state, reason);
+
+        EnvelopeId = envelopeId;
+        State = state;
+        StateVersion = stateVersion;
+        AcceptedAt = acceptedAt.ToUniversalTime();
+        UpdatedAt = updatedAt.ToUniversalTime();
+        Delivered = state == DeliveryState.DeviceAcked;
+        Reason = reason;
+    }
+
+    private static void ValidateStateAndReason(DeliveryState state, DeliveryFailureReason reason)
+    {
+        var valid = state switch
+        {
+            DeliveryState.Accepted or DeliveryState.Queued or DeliveryState.InboxStored or DeliveryState.DeviceAcked =>
+                reason == DeliveryFailureReason.None,
+            DeliveryState.Expired => reason == DeliveryFailureReason.Expired,
+            DeliveryState.Failed => reason is DeliveryFailureReason.PolicyDenied or DeliveryFailureReason.IdentityChanged
+                or DeliveryFailureReason.RetryExhausted or DeliveryFailureReason.RoutingUnavailable,
+            _ => false
+        };
+        if (!valid) throw new ArgumentException("Delivery failure reason is incompatible with delivery state.", nameof(reason));
+    }
+}
+
+public sealed record EnvelopeValidationResult(EnvelopeValidationError Error, ValidatedMessageSubmission? Submission = null)
+{
+    public bool IsValid => Error == EnvelopeValidationError.None && Submission is not null;
+
+    public int? ProblemStatusCode => Error switch
+    {
+        EnvelopeValidationError.None => null,
+        EnvelopeValidationError.BodyTooLarge or EnvelopeValidationError.CiphertextTooLarge => 413,
+        _ => 400
+    };
+
+    public static EnvelopeValidationResult Success(ValidatedMessageSubmission submission) => new(EnvelopeValidationError.None, submission);
+    public static EnvelopeValidationResult Failure(EnvelopeValidationError error) =>
+        error == EnvelopeValidationError.None ? throw new ArgumentOutOfRangeException(nameof(error)) : new(error);
+}
