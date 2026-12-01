@@ -144,7 +144,10 @@ named volumes, random loopback-only published ports and disposable credentials.
 No arbitrary database URL, existing deployment or external broker is accepted.
 Bootstrap SQL runs inside only the newly created PostgreSQL container; tests get
 the restricted fixture login plus separate migration, provisioning, runtime and enrollment
-identity logins. They never receive the PostgreSQL administrator password. No production data, host directories other than
+identity logins, plus a deliberately overlapping runtime/provisioner login for pool rejection tests.
+Those tests also temporarily create login-owned tables in each protected schema,
+revoke CREATE before checking rejection, and remove the tables and grants in finally blocks.
+They never receive the PostgreSQL administrator password. No production data, host directories other than
 run configuration, Docker socket mounts or privileged containers are used.
 
 Private configuration is mode 0600 inside an ignored mode 0700 directory under
@@ -204,7 +207,7 @@ are tested through test-only HTTPS probes, signed OIDC tokens, actual WebAuthn
 signatures and a separate enrollment login with a one-connection pool. Tests check
 foreign tenants/owners, grant and membership revocation, immutable validation
 evidence, expiry, scoped executor RLS, direct table/helper/role denial and unsafe
-credential rejection. The runner generates seven disposable secrets, including
-the new enrollment login, and removes them at teardown. This is not deployment of
+credential rejection. The runner generates eight disposable secrets, including
+the enrollment and overlapping-role logins, and removes them at teardown. This is not deployment of
 public enrollment routes; browser/production enrollment, native N01/N02 and full production
 P01–P03 remain pending.

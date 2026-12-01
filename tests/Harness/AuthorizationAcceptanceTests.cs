@@ -539,7 +539,7 @@ public sealed class AuthorizationAcceptanceTests
             await using var pool = IdentityDatabase.ProvisioningPool(_state.IdentityConnection(wrong), 1);
             await Assert.ThrowsAsync<InvalidOperationException>(async () => { await using var _ = await pool.OpenConnectionAsync(); });
         }
-        foreach (var wrong in new[] { "runtime", "provisioner", "migrator" })
+        foreach (var wrong in new[] { "runtime", "provisioner", "migrator", "dual" })
         {
             await using var pool = EnrollmentDatabase.Pool(_state.IdentityConnection(wrong), 1);
             await Assert.ThrowsAsync<InvalidOperationException>(async () => { await using var _ = await pool.OpenConnectionAsync(); });
@@ -553,7 +553,7 @@ public sealed class AuthorizationAcceptanceTests
             await Sql(migrator, "SET ROLE amdn_identity_owner");
             Assert.Equal(0L, await Sql(migrator, """
                 SELECT count(*) FROM pg_roles
-                WHERE rolname IN ('harness_identity_runtime','harness_identity_provisioner','harness_identity_enrollment','harness_identity_migrator',
+                WHERE rolname IN ('harness_identity_runtime','harness_identity_provisioner','harness_identity_enrollment','harness_identity_migrator','harness_identity_dual',
                   'amdn_identity_owner','amdn_identity_runtime','amdn_identity_provisioner','amdn_identity_enrollment','amdn_identity_ceremony_executor')
                   AND (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication)
                 """));
@@ -631,6 +631,75 @@ public sealed class AuthorizationAcceptanceTests
             })
                 await AssertInsufficientPrivilege(enrollment, sql);
         }
+    }
+
+    [Theory]
+    [InlineData("runtime")]
+    [InlineData("provisioner")]
+    public async Task IdentityPoolsRejectCombinedRuntimeAndProvisionerMembership(string role)
+    {
+        await using var login = new NpgsqlConnection(_state.IdentityConnection("dual"));
+        await login.OpenAsync();
+        foreach (var required in new[] { "amdn_identity_runtime", "amdn_identity_provisioner" })
+            Assert.Equal(true, await Sql(login, "SELECT pg_has_role(current_user,@role,'USAGE')", ("role", required)));
+        foreach (var forbidden in new[] { "amdn_identity_owner", "amdn_identity_enrollment", "amdn_identity_ceremony_executor" })
+            Assert.Equal(false, await Sql(login, "SELECT pg_has_role(current_user,@role,'MEMBER')", ("role", forbidden)));
+        Assert.Equal(false, await Sql(login, "SELECT rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication FROM pg_roles WHERE rolname=current_user"));
+        Assert.Equal(0L, await Sql(login, """
+            SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname IN ('amdn_identity','amdn_enrollment') AND c.relowner=current_user::regrole
+            """));
+
+        await using var pool = role == "runtime"
+            ? IdentityDatabase.RuntimePool(_state.IdentityConnection("dual"), 1)
+            : IdentityDatabase.ProvisioningPool(_state.IdentityConnection("dual"), 1);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => { await using var _ = await pool.OpenConnectionAsync(); });
+    }
+
+    [Theory]
+    [InlineData("runtime", "amdn_identity")]
+    [InlineData("provisioner", "amdn_identity")]
+    [InlineData("runtime", "amdn_enrollment")]
+    [InlineData("provisioner", "amdn_enrollment")]
+    public async Task IdentityPoolsRejectOtherwiseValidLoginOwningProtectedTable(string role, string schema)
+    {
+        NpgsqlDataSource Pool() => role == "runtime"
+            ? IdentityDatabase.RuntimePool(_state.IdentityConnection(role), 1)
+            : IdentityDatabase.ProvisioningPool(_state.IdentityConnection(role), 1);
+
+        await using (var healthy = Pool())
+        await using (var connection = await healthy.OpenConnectionAsync())
+            Assert.Equal("harness_identity_" + role, await Sql(connection, "SELECT current_user"));
+
+        await using var owner = new NpgsqlConnection(_state.IdentityConnection("migrator"));
+        await owner.OpenAsync();
+        await Sql(owner, "SET ROLE amdn_identity_owner");
+        await using var login = new NpgsqlConnection(_state.IdentityConnection(role));
+        await login.OpenAsync();
+        var name = "pool_guard_" + Key();
+        var table = schema + "." + name;
+        try
+        {
+            await Sql(owner, $"GRANT CREATE ON SCHEMA {schema} TO harness_identity_{role}");
+            await Sql(login, $"CREATE TABLE {table}(id integer)");
+            await Sql(owner, $"REVOKE CREATE ON SCHEMA {schema} FROM harness_identity_{role}");
+            Assert.Equal(false, await Sql(login, "SELECT has_schema_privilege(current_user,@schema,'CREATE')", ("schema", schema)));
+            Assert.Equal(true, await Sql(login, """
+                SELECT c.relowner=current_user::regrole FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname=@schema AND c.relname=@table
+                """, ("schema", schema), ("table", name)));
+            await using var rejected = Pool();
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => { await using var _ = await rejected.OpenConnectionAsync(); });
+        }
+        finally
+        {
+            await Sql(owner, $"REVOKE CREATE ON SCHEMA {schema} FROM harness_identity_{role}");
+            await Sql(owner, $"DROP TABLE IF EXISTS {table}");
+        }
+
+        await using var restored = Pool();
+        await using var restoredConnection = await restored.OpenConnectionAsync();
+        Assert.Equal("harness_identity_" + role, await Sql(restoredConnection, "SELECT current_user"));
     }
 
     private static async Task AssertInsufficientPrivilege(NpgsqlConnection connection, string sql)

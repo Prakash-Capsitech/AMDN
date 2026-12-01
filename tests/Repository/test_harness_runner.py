@@ -165,7 +165,7 @@ class HarnessRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.object(runner, "ROOT", Path(temporary)):
             run = runner.Run()
             report = run.evidence / "failure.log"
-            report.write_text("connection failed " + run.secrets[2])
+            report.write_text("connection failed " + " ".join(run.secrets))
             run.started = True
 
             def fake_command(args, stage, **_):
@@ -177,7 +177,37 @@ class HarnessRunnerTests(unittest.TestCase):
                 with self.assertRaisesRegex(runner.Failure, "engine unavailable"):
                     run.cleanup()
             self.assertFalse(run.private.exists())
-            self.assertNotIn(run.secrets[2], report.read_text())
+            for secret in run.secrets:
+                self.assertNotIn(secret, report.read_text())
+
+    def test_setup_serializes_and_redacts_all_disposable_credentials(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(runner, "ROOT", Path(temporary)):
+            run = runner.Run()
+            responses = {
+                "local-context": "unix:///var/run/docker.sock",
+                "identify-postgres": "a" * 64,
+                "identify-nats": "b" * 64,
+                "ownership": run.run_id,
+                "port-postgres": "127.0.0.1:15432",
+                "port-nats": "127.0.0.1:14222",
+            }
+            try:
+                with patch.object(run, "command", side_effect=lambda args, stage, **kwargs: responses.get(stage, "")), \
+                        patch.object(runner, "ROOT", RUNNER.parents[2]):
+                    run.setup()
+                state = json.loads((run.private / "state.json").read_text())
+                fields = ("AppPassword", "NatsToken", "IdentityRuntimePassword", "IdentityProvisionerPassword",
+                          "IdentityMigrationPassword", "IdentityEnrollmentPassword", "IdentityDualRolePassword")
+                self.assertEqual(8, len(set(run.secrets)))
+                self.assertEqual(run.secrets[1:], [state[field] for field in fields])
+                self.assertEqual(0o600, (run.private / "state.json").stat().st_mode & 0o777)
+                run.command([sys.executable, "-c", "import sys; print(sys.stdin.read())"],
+                            "credential-redaction", data="\n".join(run.secrets))
+                log = next(run.evidence.glob("*-credential-redaction.log")).read_text()
+                self.assertEqual(["[REDACTED]"] * 8, log.split())
+            finally:
+                run.started = False
+                run.cleanup()
 
 
 if __name__ == "__main__":
