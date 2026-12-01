@@ -11,6 +11,9 @@ HTTP probe connected to the membership store. See the
 [persistence evidence](../../docs/security/identity-persistence.md).
 
 F1.3 adds actual HTTPS owner/provisioning APIs with scopes, current grants,
-explicit membership selection and quota/audit tests. P01/P02 remain pending for
-production deployment, devices and worker/broker integration. Passing this subset does not close the F1 exit gate. Native N01/N02
+explicit membership selection and quota/audit tests. F1.5 adds
+[integrated cross-tenant authorization acceptance](../../docs/security/authorization-acceptance.md);
+that guide owns the integrated suite's coverage and remaining boundaries.
+P01/P02 remain pending for worker/broker delivery authorization, routing and
+production deployment. F0 approvals and native N01/N02
 remain separately pending in [agent safety](../../docs/security/agent-safety.md).

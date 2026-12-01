@@ -14,7 +14,9 @@ not approve the Proposed ADRs or close the F1 exit gate.
 | Gateway | `GET /v1/postman?tenant_id=<uuid>` | `postman.read`, current membership and current owner grant for that postman |
 
 The separate `src/Provisioning` executable receives only the provisioning login.
-Gateway receives only the runtime login. Neither receives migration credentials.
+Gateway's owner API receives only the runtime login; opt-in
+[enrollment HTTP](enrollment-http.md) uses a separate enrollment login and pool.
+Neither service receives migration credentials.
 Deploy provisioning as an operator-only service with its own OIDC audience and
 network access policy. Configure the operator issuer/audience independently of the
 Gateway's owner issuer/audience. Provider role claims, tenant ownership and token
@@ -41,9 +43,10 @@ postman projection and policy ETag. Foreign, unknown and revoked objects all ret
 The returned receive/dispatch/retry values are stored preferences, not permission
 for a worker to execute an operation. Migration 002 defaults these preferences to
 true, but only `postman.read` is seeded as an executable owner grant. Messaging,
-device, policy-mutation, delegated worker and audit-query APIs remain
-unimplemented. Their routes still return 404. See [enrollment administration](enrollment-administration.md)
-for separate device-management grants. No content-access grant is created.
+policy-mutation, delegated worker and audit-query APIs remain unimplemented.
+Their routes still return 404. Device enrollment/revocation uses the separate
+[enrollment HTTP boundary](enrollment-http.md) and
+[device-management grants](enrollment-administration.md). No content-access grant is created.
 
 Requests reject unknown/duplicate properties, malformed UTF-8, compressed bodies,
 invalid idempotency keys and bodies over 16 KiB. A supplied JSON charset must be
@@ -147,8 +150,10 @@ malformed bodies, restricted SQL roles, connection-role rejection and rate limit
 Existing F1.2 pool/restart and delivery-fixture cases remain enabled.
 
 This supplies more P01 evidence for actual APIs, migrations, roles and pools.
-[P01–P03](../../tests/Harness/README.md#evidence-and-scope) remain pending for full
-application/worker/device/routing integration and production failure modes.
+The [F1.5 acceptance guide](authorization-acceptance.md) owns integrated
+authorization coverage across the implemented F1 surfaces.
+See the [harness evidence scope](../../tests/Harness/README.md#evidence-and-scope)
+for remaining P01–P03 requirements.
 [Native N01/N02](agent-safety.md#pending-native-checks) remain pending. F1.4 device
 enrollment still depends on E02 and identity review; no private key enrollment or
 recovery scheme has been introduced. Dependabot #10 was separately evaluated and

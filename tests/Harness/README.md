@@ -106,6 +106,8 @@ The following acceptance evidence remains pending:
   F1.4 adds device storage/read, internal transactions and the
   [principal/verifier/role probe coverage](#enrollment-authority-evidence) and
   [actual enrollment HTTP coverage](../../docs/security/enrollment-http.md#evidence-and-remaining-work).
+  The [F1.5 acceptance guide](../../docs/security/authorization-acceptance.md)
+  owns integrated authorization coverage across the implemented F1 surfaces.
   Browser qualification, worker/routing, deployment and complete production integration remain
   pending. P01 is not complete.
 - **P02:** forged broker provenance, device ownership/revocation, receipt ordering,
@@ -140,7 +142,10 @@ named volumes, random loopback-only published ports and disposable credentials.
 No arbitrary database URL, existing deployment or external broker is accepted.
 Bootstrap SQL runs inside only the newly created PostgreSQL container; tests get
 the restricted fixture login plus separate migration, provisioning, runtime and enrollment
-identity logins. They never receive the PostgreSQL administrator password. No production data, host directories other than
+identity logins, plus a deliberately overlapping runtime/provisioner login for pool rejection tests.
+Those tests also temporarily create login-owned tables in each protected schema,
+revoke CREATE before checking rejection, and remove the tables and grants in finally blocks.
+They never receive the PostgreSQL administrator password. No production data, host directories other than
 run configuration, Docker socket mounts or privileged containers are used.
 
 Private configuration is mode 0600 inside an ignored mode 0700 directory under
@@ -186,7 +191,8 @@ replacement and revocation flows, profile and encoding rejection, counter/backup
 checks, replay, foreign owners, normalized-key uniqueness, authority changes and
 interruption. These lower-layer cases use the existing migration owner; the
 [authority cases](#enrollment-authority-evidence) cover the separate application
-execution boundary. Browser integration remains pending.
+execution boundary. See the [browser matrix](../../docs/security/browser-enrollment-qualification.md)
+for browser integration evidence and remaining qualification.
 
 ## Enrollment authority evidence
 
@@ -200,7 +206,6 @@ are tested through test-only HTTPS probes, signed OIDC tokens, actual WebAuthn
 signatures and a separate enrollment login with a one-connection pool. Tests check
 foreign tenants/owners, grant and membership revocation, immutable validation
 evidence, expiry, scoped executor RLS, direct table/helper/role denial and unsafe
-credential rejection. The runner generates seven disposable secrets, including
-the new enrollment login, and removes them at teardown. This is not deployment of
-public enrollment routes; browser/production enrollment, native N01/N02 and full production
-P01–P03 remain pending.
+credential rejection. See [credential lifecycle](#lifecycle-credentials-and-failures)
+for disposable login setup and teardown, [enrollment HTTP](../../docs/security/enrollment-http.md)
+for public-route coverage and the [evidence scope](#evidence-and-scope) for remaining gates.

@@ -36,7 +36,7 @@ class Run:
         self.private = Path(tempfile.mkdtemp(prefix=self.run_id + "-", dir=local))
         self.evidence = ROOT / ".local/harness-evidence" / self.run_id
         self.evidence.mkdir(parents=True, mode=0o700)
-        self.secrets = [secrets.token_hex(32) for _ in range(7)]
+        self.secrets = [secrets.token_hex(32) for _ in range(8)]
         self.env = dict(os.environ, HARNESS_RUN_ID=self.run_id,
                         HARNESS_PRIVATE_DIR=str(self.private),
                         AMDN_HARNESS_STATE=str(self.private / "state.json"),
@@ -176,7 +176,8 @@ class Run:
         for suffix, group, secret in (("runtime", "runtime", self.secrets[3]),
                                       ("provisioner", "provisioner", self.secrets[4]),
                                       ("migrator", "owner", self.secrets[5]),
-                                      ("enrollment", "enrollment", self.secrets[6])):
+                                      ("enrollment", "enrollment", self.secrets[6]),
+                                      ("dual", "runtime", self.secrets[7])):
             # All values are fixed role names or generated hex, never caller input.
             roles += (f"CREATE ROLE harness_identity_{suffix} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS "
                       f"NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '{secret}';\n")
@@ -185,6 +186,7 @@ class Run:
             roles += (f"GRANT amdn_identity_{group} TO harness_identity_{suffix} "
                       f"WITH INHERIT {inherit}, SET {assume};\n")
             roles += f"GRANT CONNECT ON DATABASE amdn_harness TO harness_identity_{suffix};\n"
+        roles += "GRANT amdn_identity_provisioner TO harness_identity_dual WITH INHERIT TRUE, SET FALSE;\n"
         roles += "GRANT CREATE ON DATABASE amdn_harness TO amdn_identity_owner;\n"
         self.command(self.docker + ["exec", "-i", ids["postgres"], "psql", "-X", "-v",
                      "ON_ERROR_STOP=1", "-U", "postgres", "-d", "amdn_harness"], "identity-roles", data=roles)
@@ -193,6 +195,7 @@ class Run:
                      IdentityRuntimePassword=self.secrets[3], IdentityProvisionerPassword=self.secrets[4],
                      IdentityMigrationPassword=self.secrets[5],
                      IdentityEnrollmentPassword=self.secrets[6],
+                     IdentityDualRolePassword=self.secrets[7],
                      PostgresContainer=ids["postgres"], NatsContainer=ids["nats"])
         (self.private / "state.json").write_text(json.dumps(state))
         (self.private / "state.json").chmod(0o600)
