@@ -126,7 +126,11 @@ The following acceptance evidence remains pending:
   The [F3.1 delivery-storage guide](../../docs/security/delivery-storage.md)
   owns migration 011 forced-RLS inbox/processed-events/receipts storage,
   execute-only `amdn_delivery_worker`/`amdn_delivery_executor` roles and `DeliveryStore` coverage.
-  Key-binding ceremonies, browser qualification, worker relay loops, inbox/ack HTTP routes, deployment and complete production integration remain
+  The [F3.2 delivery-workers guide](../../docs/security/delivery-workers.md)
+  owns opt-in `src/Workers` outbox relay and NATS JetStream delivery coverage
+  (ciphertext-free broker jobs, duplicate/forged/malformed handling and
+  PostgreSQL+NATS restart recovery).
+  Key-binding ceremonies, browser qualification, device ack/expiry transitions, inbox/ack HTTP routes, deployment and complete production integration remain
   pending. P01 is not complete.
 - **P02:** forged broker provenance, device ownership/revocation, receipt ordering,
   reconnect cursors, retention/expiry races, quotas and noisy-neighbor backlog load.

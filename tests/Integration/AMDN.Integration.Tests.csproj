@@ -12,5 +12,6 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <ProjectReference Include="../../src/Gateway/AMDN.Gateway.csproj" />
+    <ProjectReference Include="../../src/Workers/AMDN.Workers.csproj" />
   </ItemGroup>
 </Project>
