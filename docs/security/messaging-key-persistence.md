@@ -111,9 +111,10 @@ parser and fail-closed profile allowlist policy,
 [F2.3 encrypted message persistence and transactional outbox](messaging-persistence.md)
 for migration 009 and the messaging store,
 [F2.4 opt-in messaging HTTP](messaging-http.md) for the default-disabled Gateway
-routes and migration 010 preflight, and the
-[F2 plan](../plan/f2.md) for remaining F2 slices. Key-binding proof ceremonies,
-worker outbox relay/delivery, client `ts-mls`
-integration, independent peer verification UI, Proposed [ADRs](../adr/README.md),
+routes and migration 010 preflight,
+[F2.5 candidate client crypto acceptance](f2-client-crypto-acceptance.md) for
+the candidate `ts-mls 1.6.4` adapter and two-tenant exit-gate proof, and the
+[F2 plan](../plan/f2.md) for overall F2 scope. Key-binding proof ceremonies,
+worker outbox relay/delivery, independent peer verification UI, Proposed [ADRs](../adr/README.md),
 E01–E06, A01–A07, [P01–P03](../../tests/Harness/README.md#evidence-and-scope)
 and [native checks N01/N02](agent-safety.md#pending-native-checks) remain open.

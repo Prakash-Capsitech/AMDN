@@ -80,9 +80,10 @@ they fall through to Gateway's unmapped `404` fallback.
     budgets plus proof that foreign probes do not charge a target tenant's
     budget), and `503` (unreachable database with zero leaked internals).
 
-See the [F2 plan](../plan/f2.md) for remaining work: F2.5 client `ts-mls`
-integration and mandatory out-of-band fingerprint verification, worker delivery
-and outbox relay (`src/Workers`), key-binding ceremonies, Proposed
+See [F2.5 candidate client crypto acceptance](f2-client-crypto-acceptance.md)
+for the candidate `ts-mls 1.6.4` adapter and two-tenant exit-gate proof layered
+over these routes, and the [F2 plan](../plan/f2.md) for remaining work: worker
+delivery and outbox relay (`src/Workers`), key-binding ceremonies, Proposed
 [ADRs](../adr/README.md), E01–E06, A01–A07,
 [P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
 [native checks N01/N02](agent-safety.md#pending-native-checks) remain open.
