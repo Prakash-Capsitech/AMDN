@@ -208,6 +208,106 @@ public sealed class DeliveryStorageTests
     }
 
     [Fact]
+    public async Task DeliveryRechecksExpiryAfterRecipientAuthorizationLockWaits()
+    {
+        var alice = await SeedMemberAsync("alice-exp");
+        var bob = await SeedMemberAsync("bob-exp");
+        await GrantAllMessagingActionsAsync(alice.Postman);
+
+        await using var msgPool = MessagingPool();
+        await using var delPool = DeliveryPool();
+        var messaging = new MessagingStore(msgPool);
+        var delivery = new DeliveryStore(delPool);
+
+        // 1. Block on recipient user row lock until after expires_at while device stays active -> EXPIRED with 0 inbox rows.
+        var body1 = BuildSubmissionBody(Guid.NewGuid(), Guid.NewGuid(), bob.Address, bob.DeviceId, bob.KeyId, RandomNumberGenerator.GetBytes(48), TimeSpan.FromSeconds(3));
+        var sub1 = await messaging.SubmitAsync(Caller(alice.Subject), alice.Postman.TenantId, "exp-1-" + Guid.NewGuid().ToString("N"), body1, CandidatePolicy);
+        Assert.Equal(202, sub1.StatusCode);
+        var env1Id = sub1.Accepted!.EnvelopeId;
+        var job1 = Assert.Single(await delivery.ClaimPendingOutboxAsync(100), e => e.EnvelopeId == env1Id);
+
+        var res1 = await DeliverWhileHoldingLockPastExpiryAsync(
+            delivery, job1,
+            "SELECT 1 FROM amdn_identity.users WHERE tenant_id=@t AND user_id=@u FOR UPDATE",
+            ("t", bob.Postman.TenantId), ("u", bob.Postman.UserId));
+        Assert.Equal("expired", res1.Outcome);
+        Assert.False(res1.Duplicate);
+        Assert.Null(res1.DeliveryId);
+
+        var status1 = (await messaging.ReadStatusAsync(Caller(alice.Subject), alice.Postman.TenantId, env1Id)).Status!;
+        Assert.Equal(DeliveryState.Expired, status1.State);
+        Assert.Equal(DeliveryFailureReason.Expired, status1.Reason);
+
+        // 2. Block on recipient device row lock while revoking device until after expires_at -> EXPIRED (not FAILED).
+        var body2 = BuildSubmissionBody(Guid.NewGuid(), Guid.NewGuid(), bob.Address, bob.DeviceId, bob.KeyId, RandomNumberGenerator.GetBytes(48), TimeSpan.FromSeconds(3));
+        var sub2 = await messaging.SubmitAsync(Caller(alice.Subject), alice.Postman.TenantId, "exp-2-" + Guid.NewGuid().ToString("N"), body2, CandidatePolicy);
+        Assert.Equal(202, sub2.StatusCode);
+        var env2Id = sub2.Accepted!.EnvelopeId;
+        var job2 = Assert.Single(await delivery.ClaimPendingOutboxAsync(100), e => e.EnvelopeId == env2Id);
+
+        var res2 = await DeliverWhileHoldingLockPastExpiryAsync(
+            delivery, job2,
+            "UPDATE amdn_identity.devices SET status='revoked' WHERE tenant_id=@t AND device_id=@d",
+            ("t", bob.Postman.TenantId), ("d", bob.DeviceId));
+        Assert.Equal("expired", res2.Outcome);
+        Assert.False(res2.Duplicate);
+        Assert.Null(res2.DeliveryId);
+
+        var status2 = (await messaging.ReadStatusAsync(Caller(alice.Subject), alice.Postman.TenantId, env2Id)).Status!;
+        Assert.Equal(DeliveryState.Expired, status2.State);
+        Assert.Equal(DeliveryFailureReason.Expired, status2.Reason);
+
+        await using var owner = await OwnerAsync();
+        Assert.Equal(0L, await SqlAsync(owner, "SELECT count(*) FROM amdn_messaging.inbox_deliveries WHERE tenant_id=@t", ("t", bob.Postman.TenantId)));
+        foreach (var (eventId, envelopeId) in new[] { (job1.EventId, env1Id), (job2.EventId, env2Id) })
+        {
+            Assert.Equal(true, await SqlAsync(owner, """
+                SELECT p.outcome='expired' AND p.delivery_id IS NULL AND p.processed_at >= e.expires_at
+                FROM amdn_messaging.processed_events p
+                JOIN amdn_messaging.envelopes e ON e.envelope_id=p.envelope_id
+                WHERE p.event_id=@ev AND e.envelope_id=@env
+                """, ("ev", eventId), ("env", envelopeId)));
+        }
+    }
+
+    [Fact]
+    public async Task AdvanceEnvelopeStateRejectsUnusedF31Transitions()
+    {
+        var alice = await SeedMemberAsync("alice-adv");
+        var bob = await SeedMemberAsync("bob-adv");
+        await GrantAllMessagingActionsAsync(alice.Postman);
+
+        await using var msgPool = MessagingPool();
+        await using var delPool = DeliveryPool();
+        var messaging = new MessagingStore(msgPool);
+        var delivery = new DeliveryStore(delPool);
+
+        var body = BuildSubmissionBody(Guid.NewGuid(), Guid.NewGuid(), bob.Address, bob.DeviceId, bob.KeyId, RandomNumberGenerator.GetBytes(48));
+        var envId = (await messaging.SubmitAsync(Caller(alice.Subject), alice.Postman.TenantId, "adv-" + Guid.NewGuid().ToString("N"), body, CandidatePolicy)).Accepted!.EnvelopeId;
+        var job = Assert.Single(await delivery.ClaimPendingOutboxAsync(100), e => e.EnvelopeId == envId);
+
+        await using (var owner = await OwnerAsync())
+        {
+            Assert.Equal("ACCEPTED", await SqlAsync(owner, "SELECT amdn_delivery.advance_envelope_state(@t,@e,'QUEUED','none')", ("t", alice.Postman.TenantId), ("e", envId)));
+            var accepted = (await messaging.ReadStatusAsync(Caller(alice.Subject), alice.Postman.TenantId, envId)).Status!;
+            Assert.Equal(DeliveryState.Accepted, accepted.State);
+            Assert.Equal(1L, accepted.StateVersion);
+        }
+
+        Assert.Equal("inbox_stored", (await delivery.DeliverToInboxAsync(job.EventId, job.SenderTenantId, job.EnvelopeId,
+            job.RecipientTenantId, job.RecipientUserId, job.RecipientDeviceId, job.RecipientKeyId)).Outcome);
+
+        await using (var owner = await OwnerAsync())
+        {
+            Assert.Equal("INBOX_STORED", await SqlAsync(owner, "SELECT amdn_delivery.advance_envelope_state(@t,@e,'DEVICE_ACKED','none')", ("t", alice.Postman.TenantId), ("e", envId)));
+            Assert.Equal("INBOX_STORED", await SqlAsync(owner, "SELECT amdn_delivery.advance_envelope_state(@t,@e,'EXPIRED','expired')", ("t", alice.Postman.TenantId), ("e", envId)));
+            var stored = (await messaging.ReadStatusAsync(Caller(alice.Subject), alice.Postman.TenantId, envId)).Status!;
+            Assert.Equal(DeliveryState.InboxStored, stored.State);
+            Assert.Equal(2L, stored.StateVersion);
+        }
+    }
+
+    [Fact]
     public async Task DeliveryPoolGuardsRoleBoundariesForcedRlsAndTriggersHold()
     {
         // DeliveryDatabase.Pool rejects every foreign login, startup options and sync open.
@@ -359,8 +459,51 @@ public sealed class DeliveryStorageTests
         }
     }
 
+    private async Task<InboxDeliveryResult> DeliverWhileHoldingLockPastExpiryAsync(
+        DeliveryStore delivery,
+        PendingOutboxEvent job,
+        string lockSql,
+        params (string Name, object Value)[] parameters)
+    {
+        await using var blocker = await OwnerAsync();
+        await using var monitor = await OwnerAsync();
+        var expiresAt = (DateTime)(await SqlAsync(monitor,
+            "SELECT expires_at FROM amdn_messaging.envelopes WHERE tenant_id=@t AND envelope_id=@e",
+            ("t", job.SenderTenantId), ("e", job.EnvelopeId)))!;
+        var blockerPid = (int)(await SqlAsync(blocker, "SELECT pg_backend_pid()"))!;
+
+        await using var tx = await blocker.BeginTransactionAsync();
+        await using (var lockCommand = new NpgsqlCommand(lockSql, blocker, tx))
+        {
+            foreach (var (name, value) in parameters) lockCommand.Parameters.AddWithValue(name, value);
+            await lockCommand.ExecuteNonQueryAsync();
+        }
+
+        var deliveryTask = delivery.DeliverToInboxAsync(
+            job.EventId, job.SenderTenantId, job.EnvelopeId,
+            job.RecipientTenantId, job.RecipientUserId, job.RecipientDeviceId, job.RecipientKeyId);
+
+        var blocked = false;
+        var waitLimit = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (!blocked && DateTimeOffset.UtcNow < waitLimit && !deliveryTask.IsCompleted)
+        {
+            blocked = (bool)(await SqlAsync(monitor,
+                "SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND @pid = ANY(pg_blocking_pids(l.pid)))",
+                ("pid", blockerPid)))!;
+            if (!blocked) await Task.Delay(20);
+        }
+
+        while (!(bool)(await SqlAsync(monitor, "SELECT clock_timestamp() >= @exp + interval '100 milliseconds'", ("exp", expiresAt)))!)
+            await Task.Delay(50);
+
+        await tx.CommitAsync();
+        var result = await deliveryTask;
+        Assert.True(blocked);
+        return result;
+    }
+
     private static byte[] BuildSubmissionBody(
-        Guid clientMessageId, Guid conversationId, string recipientAddress, Guid expectedDeviceId, Guid expectedKeyId, byte[] ciphertextBytes)
+        Guid clientMessageId, Guid conversationId, string recipientAddress, Guid expectedDeviceId, Guid expectedKeyId, byte[] ciphertextBytes, TimeSpan? ttl = null)
     {
         var now = DateTimeOffset.UtcNow;
         return JsonSerializer.SerializeToUtf8Bytes(new
@@ -375,7 +518,7 @@ public sealed class DeliveryStorageTests
                 expected_key_id = expectedKeyId.ToString("D")
             },
             created_at = now.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
-            expires_at = now.AddHours(1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+            expires_at = (now + (ttl ?? TimeSpan.FromHours(1))).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
             payload = new
             {
                 content_type = EnvelopeValidationPolicy.ContentType,

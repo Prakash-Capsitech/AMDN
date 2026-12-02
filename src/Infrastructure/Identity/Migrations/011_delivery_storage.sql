@@ -207,7 +207,7 @@ BEGIN
   SELECT * INTO v_env FROM amdn_messaging.envelopes
     WHERE tenant_id=v_outbox.tenant_id AND envelope_id=v_outbox.envelope_id FOR UPDATE;
   IF FOUND AND v_env.current_state='ACCEPTED' THEN
-    v_now := GREATEST(v_now, v_env.updated_at);
+    v_now := GREATEST(clock_timestamp(), v_env.updated_at);
     UPDATE amdn_messaging.envelopes
       SET current_state='QUEUED',state_version=v_env.state_version+1,failure_reason='none',updated_at=v_now
       WHERE tenant_id=v_env.tenant_id AND envelope_id=v_env.envelope_id;
@@ -293,12 +293,8 @@ BEGIN
   SELECT * INTO v_env FROM amdn_messaging.envelopes
     WHERE tenant_id=p_tenant AND envelope_id=p_envelope_id FOR UPDATE;
   IF NOT FOUND THEN RETURN 'not_found'; END IF;
-  IF v_env.current_state IN ('DEVICE_ACKED','EXPIRED','FAILED') THEN
-    RETURN v_env.current_state;
-  END IF;
-  IF NOT ((v_env.current_state='ACCEPTED' AND p_new_state IN ('QUEUED','INBOX_STORED','EXPIRED','FAILED'))
-       OR (v_env.current_state='QUEUED' AND p_new_state IN ('INBOX_STORED','EXPIRED','FAILED'))
-       OR (v_env.current_state='INBOX_STORED' AND p_new_state IN ('DEVICE_ACKED','EXPIRED'))) THEN
+  IF NOT COALESCE(v_env.current_state IN ('ACCEPTED','QUEUED')
+      AND p_new_state IN ('INBOX_STORED','EXPIRED','FAILED'), false) THEN
     RETURN v_env.current_state;
   END IF;
 
@@ -403,8 +399,14 @@ BEGIN
 
   PERFORM amdn_delivery.set_recipient_context(v_env.recipient_tenant_id,v_env.recipient_user_id);
 
-  -- Evaluate expiry strictly after locking the envelope.
+  -- Evaluate expiry after locking the envelope and again after recipient authorization locks.
   v_now := clock_timestamp();
+  IF v_now < v_env.expires_at THEN
+    v_auth := amdn_delivery.check_recipient_delivery_authority(
+      v_env.recipient_tenant_id,v_env.recipient_user_id,v_env.recipient_postman_id,
+      v_env.recipient_device_id,v_env.recipient_key_id,v_env.recipient_address);
+    v_now := clock_timestamp();
+  END IF;
   IF v_now >= v_env.expires_at THEN
     PERFORM amdn_delivery.advance_envelope_state(v_env.sender_tenant_id,v_env.envelope_id,'EXPIRED','expired');
     INSERT INTO amdn_messaging.processed_events(tenant_id,user_id,event_id,envelope_id,delivery_id,outcome,processed_at)
@@ -413,10 +415,6 @@ BEGIN
     RETURN jsonb_build_object('outcome','expired','duplicate',false);
   END IF;
 
-  -- Verify current recipient membership, receive policy and active addressed device/key.
-  v_auth := amdn_delivery.check_recipient_delivery_authority(
-    v_env.recipient_tenant_id,v_env.recipient_user_id,v_env.recipient_postman_id,
-    v_env.recipient_device_id,v_env.recipient_key_id,v_env.recipient_address);
   IF v_auth IS DISTINCT FROM 'ok' THEN
     PERFORM amdn_delivery.advance_envelope_state(v_env.sender_tenant_id,v_env.envelope_id,'FAILED',v_auth);
     INSERT INTO amdn_messaging.processed_events(tenant_id,user_id,event_id,envelope_id,delivery_id,outcome,processed_at)

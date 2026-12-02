@@ -52,10 +52,11 @@ Gateway application roles and schema ownership:
      function verifying exact `(event_id, sender_tenant_id, envelope_id)`
      provenance and immutable recipient `(tenant, user, device, key)` claims
      against `outbox_events` and `envelopes`, deduplicating on `processed_events`,
-     checking server UTC expiry after locking, verifying current recipient
-     membership, `receive_enabled`, active device and active key under
-     `FOR SHARE` (`policy_denied` / `identity_changed`), and atomically
-     committing `inbox_deliveries`, `processed_events` and `INBOX_STORED` under
+     checking server UTC expiry after locking the envelope and again after
+     recipient authorization locks, verifying current recipient membership,
+     `receive_enabled`, active device and active key under `FOR SHARE`
+     (`policy_denied` / `identity_changed`), and atomically committing
+     `inbox_deliveries`, `processed_events` and `INBOX_STORED` under
      transaction-local recipient RLS context.
   4. `amdn_delivery.record_delivery_failure(event_id, sender_tenant_id, envelope_id, reason)` —
      records `retry_exhausted` or `routing_unavailable` only while `envelopes`
