@@ -54,12 +54,15 @@ creates five forced-RLS tables in the dedicated `amdn_messaging` schema:
 
 ## Execute-only role boundary and forced RLS
 
-All five tables in `amdn_messaging` enable and force row-level security. Two
+All five F2.3 tables in `amdn_messaging` enable and force row-level security
+(migration 011 adds three more forced-RLS tables; see
+[delivery storage](delivery-storage.md)). Two
 non-login, unprivileged roles separate application execution from schema
 ownership:
 
 - **`amdn_messaging_app`** (execute-only application role): has `USAGE` on
-  `amdn_messaging` only (no `USAGE` on `amdn_identity` or `amdn_enrollment`),
+  `amdn_messaging` only (no `USAGE` on `amdn_identity`, `amdn_enrollment` or
+  `amdn_delivery`),
   no table/column privileges in any schema, no `CREATE` privileges, and
   `EXECUTE` exclusively on four `SECURITY DEFINER` entry functions owned by
   `amdn_messaging_executor` (three from migration 009 plus the transport
@@ -90,10 +93,11 @@ encryption_profile)` snapshot, and `envelopes`, `delivery_events`,
 `outbox_events` and `message_commands` commit atomically in one transaction.
 
 [MessagingDatabase.cs](../../src/Infrastructure/Messaging/MessagingDatabase.cs),
-[IdentityDatabase.cs](../../src/Infrastructure/Identity/IdentityDatabase.cs) and
-[EnrollmentDatabase.cs](../../src/Enrollment/EnrollmentDatabase.cs) enforce
+[IdentityDatabase.cs](../../src/Infrastructure/Identity/IdentityDatabase.cs),
+[EnrollmentDatabase.cs](../../src/Enrollment/EnrollmentDatabase.cs) and
+[DeliveryDatabase.cs](../../src/Infrastructure/Messaging/DeliveryDatabase.cs) enforce
 mutual role non-overlap, reject table ownership across `amdn_identity`,
-`amdn_enrollment` and `amdn_messaging`, disable startup `Options` and reject
+`amdn_enrollment`, `amdn_messaging` and `amdn_delivery`, disable startup `Options` and reject
 sync connection opens. Before applying migration 009 via
 [applying migrations](identity-persistence.md#applying-migrations), rerun
 [roles.sql](../../src/Infrastructure/Identity/Migrations/roles.sql) and
@@ -119,7 +123,7 @@ bridges `MessagingDatabase.Pool` (Gateway maps HTTP routes over it only when
 - `make verify` runs [EnvelopeValidationTests.cs](../../tests/Integration/EnvelopeValidationTests.cs)
   (including `DirectoryEntryProjection` and `MessagingStore.IsValidIdempotencyKey`
   invariants) and [test_harness_runner.py](../../tests/Repository/test_harness_runner.py)
-  (verifying redaction of all 9 disposable harness secrets including
+  (verifying redaction of all disposable harness secrets including
   `MessagingAppPassword`).
 - `make harness-test` runs [MessagingPersistenceTests.cs](../../tests/Harness/MessagingPersistenceTests.cs),
   [AuthorizationAcceptanceTests.cs](../../tests/Harness/AuthorizationAcceptanceTests.cs)
@@ -144,7 +148,7 @@ bridges `MessagingDatabase.Pool` (Gateway maps HTTP routes over it only when
     status isolation (`404`);
   - size-one pool reuse under concurrent two-tenant load with zero residual
     `amdn.*` settings, role/pool boundary rejection of all foreign logins and
-    temporary `amdn_messaging` table ownership, forced RLS across all 5 tables,
+    temporary `amdn_messaging` table ownership, forced RLS across all 8 `amdn_messaging` tables,
     retention/immutability triggers and `SIGKILL` PostgreSQL restart durability.
 
 See [F2.4 opt-in messaging HTTP](messaging-http.md) for the default-disabled

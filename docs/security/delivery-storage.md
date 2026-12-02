@@ -88,6 +88,7 @@ provision a distinct non-privileged login inheriting only `amdn_delivery_worker`
   INBOX_STORED` progression, idempotent duplicate redelivery, late `QUEUED`
   non-regression, forged broker routing rejection, post-inbox failure refusal,
   `policy_denied` / `identity_changed` / `retry_exhausted` failure transitions,
+  post-lock expiry recheck races, narrowed `advance_envelope_state` transitions,
   size-one pool reuse, all pool guards and retention/immutability triggers.
 
 See the [F3 plan](../plan/f3.md) for remaining slices (F3.2–F3.5). Worker

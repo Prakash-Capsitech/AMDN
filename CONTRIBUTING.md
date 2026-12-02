@@ -39,7 +39,7 @@ for the signed verifier/database cases run by the harness and their limits.
 The [principal and execution-role guide](docs/security/enrollment-authority.md)
 covers migration 005, administrator role bootstrap, isolated enrollment pools and
 validated-principal tests. Rerun the reviewed roles.sql bootstrap before applying
-005 or 009; never install migration or executor membership in an application login.
+005, 009 or 011; never install migration or executor membership in an application or worker login.
 Migration 006 adds [audited enrollment administration](docs/security/enrollment-administration.md)
 through trusted migration-owner SQL commands, with no application administration grants.
 Migration 007 adds the [opt-in HTTP boundary](docs/security/enrollment-http.md),

@@ -68,9 +68,9 @@ HTTP test traverses real JWT validation before the actual persistence adapter.
 or ambient transaction enlistment, and no parameter/error-detail logging. Each new
 physical connection checks group membership, dangerous role attributes and relation
 ownership, including through role membership, within `amdn_identity`,
-`amdn_enrollment` and `amdn_messaging`. Each login must inherit its configured
+`amdn_enrollment`, `amdn_messaging` and `amdn_delivery`. Each login must inherit its configured
 identity group and must not belong to the other identity group or the
-owner/enrollment/executor/messaging groups. Transactions
+owner/enrollment/executor/messaging/delivery groups. Transactions
 set context locally, and disposal rolls back on denial, exceptions or cancellation.
 Credential rotation or database privilege changes require pool replacement. Grant
 management remains an administrator trust boundary, not continuous drift detection.
