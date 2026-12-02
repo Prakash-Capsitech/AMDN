@@ -68,9 +68,9 @@ HTTP test traverses real JWT validation before the actual persistence adapter.
 or ambient transaction enlistment, and no parameter/error-detail logging. Each new
 physical connection checks group membership, dangerous role attributes and relation
 ownership, including through role membership, within `amdn_identity`,
-`amdn_enrollment` and `amdn_messaging`. Each login must inherit its configured
+`amdn_enrollment`, `amdn_messaging` and `amdn_delivery`. Each login must inherit its configured
 identity group and must not belong to the other identity group or the
-owner/enrollment/executor/messaging groups. Transactions
+owner/enrollment/executor/messaging/delivery groups. Transactions
 set context locally, and disposal rolls back on denial, exceptions or cancellation.
 Credential rotation or database privilege changes require pool replacement. Grant
 management remains an administrator trust boundary, not continuous drift detection.
@@ -101,7 +101,9 @@ with no application write privileges. Migration 009 adds
 [encrypted message persistence and transactional outbox](messaging-persistence.md);
 rerun [roles.sql](../../src/Infrastructure/Identity/Migrations/roles.sql) before applying it.
 Migration 010 adds the [opt-in messaging HTTP preflight function](messaging-http.md)
-(`amdn_messaging.authorize_action`).
+(`amdn_messaging.authorize_action`). Migration 011 adds the
+[durable delivery storage and worker execution boundary](delivery-storage.md);
+rerun [roles.sql](../../src/Infrastructure/Identity/Migrations/roles.sql) before applying it.
 Applied migrations remain unchanged. Reapplying the same version is a no-op; a changed applied checksum
 fails. Later schema changes need new versioned migrations, not edits to applied SQL.
 There is no automatic Gateway migration or deployment CLI. F1.3 adds explicit

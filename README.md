@@ -45,8 +45,13 @@ fail-closed profile allowlist and global/actor/tenant budgets). F2.5 adds the
 [candidate `ts-mls 1.6.4` client adapter and F2 exit-gate acceptance](docs/security/f2-client-crypto-acceptance.md)
 with mandatory out-of-band fingerprint verification on first contact and device/key
 replacement, proving zero plaintext in provider storage, outbox, audit or logs
-across two tenants (`productionApproved = false`; E01–E06 remain open).
-Full enrollment UI, key-binding ceremonies, policy-mutation APIs, worker message delivery, production encryption, a complete web application and
+across two tenants (`productionApproved = false`; E01–E06 remain open). F3.1 adds the
+[durable delivery storage and worker execution boundary](docs/security/delivery-storage.md)
+(migration 011: `inbox_deliveries`, `processed_events`, `delivery_receipts`,
+execute-only `amdn_delivery_worker`/`amdn_delivery_executor` roles,
+`DeliveryDatabase.Pool` and `DeliveryStore`, with no running worker loop or
+inbox/ack HTTP routes yet).
+Full enrollment UI, key-binding ceremonies, policy-mutation APIs, worker delivery loops, inbox/ack HTTP routes, production encryption, a complete web application and
 production deployment are not implemented.
 The isolated synthetic [MLS experiment](clients/crypto/README.md) (`spike.mjs`) runs in Node and
 Chrome alongside the F2.5 candidate client adapter (`mls-adapter.mjs`); neither is approved for production encryption. The separate
@@ -110,7 +115,7 @@ It has no delivery handlers yet.
 | docs | Architecture, decisions, security, protocols and F0 acceptance |
 
 Start with the [ADR register](docs/adr/README.md),
-[architecture](docs/architecture/overview.md), [F0 backlog](docs/plan/f0.md), [F1 implementation slices](docs/plan/f1.md) and [F2 implementation slices](docs/plan/f2.md).
+[architecture](docs/architecture/overview.md), [F0 backlog](docs/plan/f0.md), [F1 implementation slices](docs/plan/f1.md), [F2 implementation slices](docs/plan/f2.md) and [F3 implementation slices](docs/plan/f3.md).
 The [F0.4 contract draft](docs/protocols/README.md) adds identity, authorization,
 OpenAPI and delivery-state proposals with executable consistency checks. It does
 not expose new Gateway endpoints or close the architecture/crypto review gates.

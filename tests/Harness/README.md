@@ -123,7 +123,10 @@ The following acceptance evidence remains pending:
   owns real two-tenant `ts-mls 1.6.4` candidate client integration, server/client
   fingerprint parity, mandatory OOB verification on first contact and device/key
   replacement, and zero-plaintext proof across storage, outbox, audit and logs.
-  Key-binding ceremonies, browser qualification, worker/routing, deployment and complete production integration remain
+  The [F3.1 delivery-storage guide](../../docs/security/delivery-storage.md)
+  owns migration 011 forced-RLS inbox/processed-events/receipts storage,
+  execute-only `amdn_delivery_worker`/`amdn_delivery_executor` roles and `DeliveryStore` coverage.
+  Key-binding ceremonies, browser qualification, worker relay loops, inbox/ack HTTP routes, deployment and complete production integration remain
   pending. P01 is not complete.
 - **P02:** forged broker provenance, device ownership/revocation, receipt ordering,
   reconnect cursors, retention/expiry races, quotas and noisy-neighbor backlog load.
@@ -156,8 +159,8 @@ Each invocation generates a unique `amdn-f05-<run-id>` Compose project, isolated
 named volumes, random loopback-only published ports and disposable credentials.
 No arbitrary database URL, existing deployment or external broker is accepted.
 Bootstrap SQL runs inside only the newly created PostgreSQL container; tests get
-the restricted fixture login plus separate migration, provisioning, runtime, enrollment
-and messaging logins, plus a deliberately overlapping runtime/provisioner login for pool rejection tests.
+the restricted fixture login plus separate migration, provisioning, runtime, enrollment,
+messaging and delivery worker logins, plus a deliberately overlapping runtime/provisioner login for pool rejection tests.
 Those tests also temporarily create login-owned tables in each protected schema,
 revoke CREATE before checking rejection, and remove the tables and grants in finally blocks.
 They never receive the PostgreSQL administrator password. No production data, host directories other than

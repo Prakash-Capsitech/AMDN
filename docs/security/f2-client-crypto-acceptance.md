@@ -83,8 +83,9 @@ ceremonies, F3 worker delivery, P01–P03 and N01/N02 explicitly open.
     `amdn_identity.{provisioning_audit, device_ceremony_audit,
     device_administration_audit}` and captured non-empty Gateway logs.
 
-See the [F2 plan](../plan/f2.md) for overall F2 scope. F3 durable delivery,
-outbox relay and inbox/receipt workers (`src/Workers`), key-binding ceremonies,
+See the [F2 plan](../plan/f2.md) for overall F2 scope and the
+[F3 plan](../plan/f3.md) for F3 progress. F3 outbox relay, inbox/ack HTTP and
+delivery workers (`src/Workers`), key-binding ceremonies,
 production client key storage / anti-rollback (E01–E06), contract gates
 A01–A07, Proposed [ADRs](../adr/README.md),
 [P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
