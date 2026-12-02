@@ -132,6 +132,8 @@ public sealed record MessageStatusProjection
 // Public directory resolution projection matching the OpenAPI DirectoryEntry schema.
 public sealed record DirectoryEntryProjection
 {
+    public const int MaximumPublicKeyPackageLength = 32768;
+
     public string Address { get; }
     public Guid TenantId { get; }
     public Guid UserId { get; }
@@ -163,8 +165,8 @@ public sealed record DirectoryEntryProjection
         if (identityVersion is < 1 or > 9007199254740991) throw new ArgumentOutOfRangeException(nameof(identityVersion));
         if (!EnvelopeValidationPolicy.IsValidProfileSyntax(encryptionProfile))
             throw new ArgumentException("Encryption profile syntax is invalid.", nameof(encryptionProfile));
-        if (string.IsNullOrWhiteSpace(publicKeyPackage))
-            throw new ArgumentException("Public key package must be non-empty.", nameof(publicKeyPackage));
+        if (!MessageSubmissionParser.IsValidCanonicalBase64Url(publicKeyPackage, MaximumPublicKeyPackageLength))
+            throw new ArgumentException("Public key package must be canonical unpadded base64url within 32768 characters.", nameof(publicKeyPackage));
 
         Address = address;
         TenantId = tenantId;

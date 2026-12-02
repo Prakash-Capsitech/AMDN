@@ -21,8 +21,8 @@ creates five forced-RLS tables in the dedicated `amdn_messaging` schema:
 - **`amdn_messaging.messaging_grants`**: explicit per-owner grants for
   `message.send`, `message.status` and `directory.resolve`, linked by composite
   foreign key to `amdn_identity.postmen(tenant_id, owner_user_id, postman_id)`.
-  `DELETE`, `TRUNCATE`, identity mutation and reactivation from `'revoked'` are
-  rejected (`23514`).
+  `DELETE`, `TRUNCATE`, identity mutation and any mutation of a `'revoked'`
+  grant are rejected (`23514`).
 - **`amdn_messaging.envelopes`**: opaque sealed ciphertext (`1..131,072` bytes)
   and server-computed `ciphertext_sha256`, server-derived sender attribution
   (`sender_user_id`, `sender_postman_id`, `sender_device_id`, `sender_key_id`),
@@ -64,21 +64,25 @@ ownership:
   2. `amdn_messaging.read_message_status(...)`
   3. `amdn_messaging.resolve_directory(...)`
 - **`amdn_messaging_executor`** (non-owner, non-`BYPASSRLS` definer role): runs
-  under forced RLS (`executor_scope` on `amdn_messaging.*`, `messaging_executor`
-  read policies on `amdn_identity.*`) after calling the narrow owner-defined
-  helper `amdn_messaging.messaging_context` to verify active
-  tenant/user/membership/postman rows and set transaction-local `amdn.*`
-  context. It resolves exact-address recipient snapshots only via the narrow
-  owner-defined helper `amdn_messaging.resolve_recipient_snapshot`, preventing
-  directory enumeration or cross-tenant table scans.
+  under forced RLS (`executor_scope` on `amdn_messaging.*`) with no direct
+  table or column privileges on `amdn_identity.*`. It calls the narrow
+  owner-defined helper `amdn_messaging.messaging_context` to verify active
+  tenant/user/membership/postman rows (`FOR SHARE`) and set transaction-local
+  `amdn.*` context, `amdn_messaging.lock_sender_key` to verify and lock the
+  sender's active device and messaging key (`FOR SHARE`), and
+  `amdn_messaging.resolve_recipient_snapshot` for exact-address active
+  `receive_enabled` recipient snapshots (`FOR SHARE`), preventing directory
+  enumeration or cross-tenant table scans.
 
 In `submit_message`, locking the sender's active `message.send` grant
-`FOR UPDATE` serializes concurrent retries and grant revocation, verifies an
-active sender device and active bound messaging key, checks exact-byte
-idempotency (`request_digest`), verifies recipient `receive_enabled` policy and
-expected `(device_id, key_id, encryption_profile)` snapshot, and commits
-`envelopes`, `delivery_events`, `outbox_events` and `message_commands`
-atomically in one transaction.
+`FOR UPDATE` serializes concurrent retries and grant revocation,
+`lock_sender_key` locks the active sender device and active bound messaging key
+`FOR SHARE` to serialize concurrent revocation, exact-byte idempotency
+(`request_digest`) is checked, `resolve_recipient_snapshot` collapses unknown,
+inactive and `receive_enabled = false` recipients to `not_found` (`404`,
+matching threat model T13) before verifying the expected `(device_id, key_id,
+encryption_profile)` snapshot, and `envelopes`, `delivery_events`,
+`outbox_events` and `message_commands` commit atomically in one transaction.
 
 [MessagingDatabase.cs](../../src/Infrastructure/Messaging/MessagingDatabase.cs),
 [IdentityDatabase.cs](../../src/Infrastructure/Identity/IdentityDatabase.cs) and
@@ -114,18 +118,20 @@ internal bridge over `MessagingDatabase.Pool` (not registered on Gateway):
   - two-tenant (`Tenant A` -> `Tenant B`) directory resolution, encrypted
     submission, atomic `envelopes` + `delivery_events` + `outbox_events` +
     `message_commands` commit, ciphertext digest verification, outbox
-    no-ciphertext schema assertion and plaintext canary absence;
+    no-ciphertext schema assertion, AEAD-sealed plaintext canary round-trip and
+    illicit `"plaintext"` field rejection (`400`, zero rows);
   - fail-closed default encryption-profile policy (`400` / `404`, zero rows);
   - exact-byte idempotent replay (`Replayed = true`, no duplicate rows), `409`
     on modified bytes for the same key and `409` on `client_message_id` reuse;
   - **atomic outbox failure rollback** (injected `BEFORE INSERT` failure on
     `outbox_events` leaves 0 rows across all four tables; retry succeeds);
-  - recipient unknown address (`404`), `receive_enabled = false` (`404`
-    directory / `403` submit), stale `expected_device_id`/`expected_key_id`/profile
+  - recipient unknown address (`404`), `receive_enabled = false` (`404` on both
+    directory and submit), stale `expected_device_id`/`expected_key_id`/profile
     (`409`) and cascaded device/key revocation (`404`);
-  - missing/expired/revoked sender grants (`403`), revoked sender key (`403`),
-    revoked membership (`404`, including blocking replay), same-tenant and
-    cross-tenant status isolation (`404`);
+  - missing/expired/revoked sender grants (`403`), revoked sender key (`403`,
+    including concurrent revocation serialized by `FOR SHARE`), revoked
+    membership (`404`, including blocking replay), same-tenant and cross-tenant
+    status isolation (`404`);
   - size-one pool reuse under concurrent two-tenant load with zero residual
     `amdn.*` settings, role/pool boundary rejection of all foreign logins and
     temporary `amdn_messaging` table ownership, forced RLS across all 5 tables,

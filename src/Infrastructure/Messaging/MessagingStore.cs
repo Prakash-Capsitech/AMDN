@@ -28,7 +28,6 @@ public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
         string idempotencyKey,
         ReadOnlyMemory<byte> rawBody,
         EnvelopeValidationPolicy policy,
-        DateTimeOffset? admissionTime = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
@@ -39,7 +38,7 @@ public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
         if (selectedTenant == Guid.Empty || !IsValidIdempotencyKey(idempotencyKey))
             return new MessageSubmissionOutcome(400, ValidationError: EnvelopeValidationError.InvalidField);
 
-        var validation = MessageSubmissionParser.Parse(rawBody.Span, admissionTime ?? DateTimeOffset.UtcNow, policy);
+        var validation = MessageSubmissionParser.Parse(rawBody.Span, DateTimeOffset.UtcNow, policy);
         if (!validation.IsValid)
             return new MessageSubmissionOutcome(validation.ProblemStatusCode!.Value, ValidationError: validation.Error);
 

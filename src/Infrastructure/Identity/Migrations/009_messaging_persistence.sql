@@ -83,7 +83,10 @@ CREATE TABLE amdn_messaging.delivery_events (
   PRIMARY KEY(tenant_id,envelope_id,state_version),
   FOREIGN KEY(tenant_id,envelope_id) REFERENCES amdn_messaging.envelopes(tenant_id,envelope_id),
   CHECK((state_version=1 AND from_state IS NULL AND to_state='ACCEPTED' AND reason='none')
-     OR (state_version>1 AND from_state IS NOT NULL)),
+     OR (state_version>1 AND from_state IS NOT NULL AND (
+          (from_state='ACCEPTED' AND to_state IN ('QUEUED','INBOX_STORED','EXPIRED','FAILED'))
+       OR (from_state='QUEUED' AND to_state IN ('INBOX_STORED','EXPIRED','FAILED'))
+       OR (from_state='INBOX_STORED' AND to_state IN ('DEVICE_ACKED','EXPIRED'))))),
   CHECK((to_state='EXPIRED' AND reason='expired')
      OR (to_state='FAILED' AND reason IN ('policy_denied','identity_changed','retry_exhausted','routing_unavailable'))
      OR (to_state IN ('ACCEPTED','QUEUED','INBOX_STORED','DEVICE_ACKED') AND reason='none'))
@@ -131,7 +134,7 @@ BEGIN
     RAISE EXCEPTION 'Messaging grant attribution is retained' USING ERRCODE='23514';
   END IF;
   IF ROW(NEW.tenant_id,NEW.user_id,NEW.postman_id,NEW.action) IS DISTINCT FROM ROW(OLD.tenant_id,OLD.user_id,OLD.postman_id,OLD.action)
-    OR (OLD.status='revoked' AND NEW.status<>'revoked') THEN
+    OR (OLD.status='revoked' AND NEW IS DISTINCT FROM OLD) THEN
     RAISE EXCEPTION 'Immutable grant identity or terminal grant' USING ERRCODE='23514';
   END IF;
   NEW.version := OLD.version;
@@ -152,7 +155,7 @@ BEGIN
   IF TG_OP IN ('DELETE','TRUNCATE') THEN
     RAISE EXCEPTION 'Accepted envelopes are retained' USING ERRCODE='23514';
   ELSIF TG_OP='INSERT' THEN
-    IF NEW.current_state<>'ACCEPTED' OR NEW.failure_reason<>'none' THEN
+    IF NEW.current_state IS DISTINCT FROM 'ACCEPTED' OR NEW.failure_reason IS DISTINCT FROM 'none' THEN
       RAISE EXCEPTION 'Envelopes start ACCEPTED' USING ERRCODE='23514';
     END IF;
     NEW.ciphertext_sha256 := sha256(NEW.ciphertext);
@@ -174,7 +177,14 @@ BEGIN
     RAISE EXCEPTION 'Terminal envelope state is immutable' USING ERRCODE='23514';
   END IF;
   IF NEW IS DISTINCT FROM OLD THEN
-    IF OLD.state_version=9007199254740991 OR NEW.state_version<>OLD.state_version+1 OR NEW.updated_at < OLD.updated_at THEN
+    IF OLD.state_version=9007199254740991
+      OR NEW.state_version IS DISTINCT FROM OLD.state_version+1
+      OR NEW.updated_at IS NULL OR NEW.updated_at < OLD.updated_at
+      OR NOT coalesce(
+           (OLD.current_state='ACCEPTED' AND NEW.current_state IN ('QUEUED','INBOX_STORED','EXPIRED','FAILED'))
+        OR (OLD.current_state='QUEUED' AND NEW.current_state IN ('INBOX_STORED','EXPIRED','FAILED'))
+        OR (OLD.current_state='INBOX_STORED' AND NEW.current_state IN ('DEVICE_ACKED','EXPIRED')),
+        false) THEN
       RAISE EXCEPTION 'Invalid envelope state transition' USING ERRCODE='23514';
     END IF;
   END IF;
@@ -214,7 +224,7 @@ BEGIN
   IF OLD.status='published' AND NEW IS DISTINCT FROM OLD THEN
     RAISE EXCEPTION 'Published outbox event is immutable' USING ERRCODE='23514';
   END IF;
-  IF NEW.attempts < OLD.attempts THEN
+  IF NEW.attempts IS NULL OR NEW.attempts < OLD.attempts THEN
     RAISE EXCEPTION 'Outbox attempts cannot decrease' USING ERRCODE='23514';
   END IF;
   RETURN NEW;
@@ -250,19 +260,6 @@ CREATE POLICY executor_scope ON amdn_messaging.message_commands TO amdn_messagin
   USING(amdn_identity.active_context(tenant_id,user_id))
   WITH CHECK(amdn_identity.active_context(tenant_id,user_id));
 
--- Scoped read policies on amdn_identity for amdn_messaging_executor (sender's own rows only).
-CREATE POLICY messaging_executor ON amdn_identity.tenants FOR SELECT TO amdn_messaging_executor
-  USING(amdn_identity.active_context(tenant_id,nullif(current_setting('amdn.user_id',true),'')::uuid));
-CREATE POLICY messaging_executor ON amdn_identity.postmen FOR SELECT TO amdn_messaging_executor
-  USING(amdn_identity.active_context(tenant_id,owner_user_id));
-DO $idpol$
-DECLARE tab text;
-BEGIN
-  FOREACH tab IN ARRAY ARRAY['users','memberships','devices','identity_key_records'] LOOP
-    EXECUTE format('CREATE POLICY messaging_executor ON amdn_identity.%I FOR SELECT TO amdn_messaging_executor USING(amdn_identity.active_context(tenant_id,user_id))', tab);
-  END LOOP;
-END $idpol$;
-
 -- Narrow owner-defined helper to establish transaction-local sender context before scoped RLS runs.
 CREATE FUNCTION amdn_messaging.messaging_context(p_tenant uuid,p_issuer text,p_subject text)
 RETURNS TABLE(user_id uuid,postman_id uuid)
@@ -285,16 +282,30 @@ BEGIN
   RETURN QUERY SELECT v_user,v_postman;
 END $body$;
 
+-- Narrow owner-defined helper to lock the active sender device and bound messaging key FOR SHARE.
+CREATE FUNCTION amdn_messaging.lock_sender_key(p_tenant uuid,p_user uuid)
+RETURNS TABLE(device_id uuid,key_id uuid)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $body$
+  SELECT d.device_id,k.key_id
+  FROM amdn_identity.devices d
+  JOIN amdn_identity.identity_key_records k
+    ON k.tenant_id=d.tenant_id AND k.user_id=d.user_id AND k.device_id=d.device_id
+  WHERE d.tenant_id=p_tenant AND d.user_id=p_user
+    AND amdn_identity.active_context(d.tenant_id,d.user_id)
+    AND d.status='credential_active' AND k.status='active'
+  FOR SHARE OF d,k;
+$body$;
+
 -- Narrow owner-defined exact-address lookup returning only public routing/key snapshot fields.
 -- Never enumerates users or exposes private tables to amdn_messaging_executor.
 CREATE FUNCTION amdn_messaging.resolve_recipient_snapshot(p_address text)
 RETURNS TABLE(
   tenant_id uuid,user_id uuid,postman_id uuid,device_id uuid,key_id uuid,
-  identity_version bigint,profile text,public_key_bytes bytea,receive_enabled boolean
+  identity_version bigint,profile text,public_key_bytes bytea
 )
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $body$
   SELECT a.tenant_id,a.user_id,a.postman_id,d.device_id,k.key_id,
-         u.identity_version,k.profile,k.public_key_bytes,p.receive_enabled
+         u.identity_version,k.profile,k.public_key_bytes
   FROM amdn_identity.communication_addresses a
   JOIN amdn_identity.tenants t ON t.tenant_id=a.tenant_id
   JOIN amdn_identity.users u ON u.tenant_id=a.tenant_id AND u.user_id=a.user_id
@@ -303,25 +314,23 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $body$
   JOIN amdn_identity.devices d ON d.tenant_id=a.tenant_id AND d.user_id=a.user_id AND d.status='credential_active'
   JOIN amdn_identity.identity_key_records k ON k.tenant_id=a.tenant_id AND k.user_id=a.user_id AND k.device_id=d.device_id AND k.status='active'
   WHERE a.normalized_address=p_address AND a.status='active'
-    AND t.status='active' AND u.status='active' AND m.status='active' AND p.status='active'
+    AND t.status='active' AND u.status='active' AND m.status='active' AND p.status='active' AND p.receive_enabled
   FOR SHARE OF a,t,u,m,p,d,k;
 $body$;
 
--- Executor privileges (non-owner, non-BYPASSRLS, no DELETE/TRUNCATE, no grant mutation).
+-- Executor privileges (non-owner, non-BYPASSRLS, no DELETE/TRUNCATE, no grant mutation, no amdn_identity table access).
 GRANT USAGE ON SCHEMA amdn_identity,amdn_messaging TO amdn_messaging_executor;
 GRANT USAGE ON SCHEMA amdn_messaging TO amdn_messaging_app;
 GRANT EXECUTE ON FUNCTION amdn_identity.active_context(uuid,uuid),
   amdn_messaging.messaging_context(uuid,text,text),
+  amdn_messaging.lock_sender_key(uuid,uuid),
   amdn_messaging.resolve_recipient_snapshot(text) TO amdn_messaging_executor;
-GRANT SELECT ON amdn_identity.tenants,amdn_identity.users,amdn_identity.memberships,amdn_identity.postmen TO amdn_messaging_executor;
-GRANT SELECT(tenant_id,user_id,device_id,status) ON amdn_identity.devices TO amdn_messaging_executor;
-GRANT SELECT(tenant_id,user_id,device_id,key_id,profile,status) ON amdn_identity.identity_key_records TO amdn_messaging_executor;
 GRANT SELECT ON amdn_messaging.messaging_grants,amdn_messaging.envelopes,amdn_messaging.delivery_events,
   amdn_messaging.outbox_events,amdn_messaging.message_commands TO amdn_messaging_executor;
 GRANT INSERT ON amdn_messaging.envelopes,amdn_messaging.delivery_events,amdn_messaging.outbox_events,
   amdn_messaging.message_commands TO amdn_messaging_executor;
--- Row-locking SELECT FOR SHARE on grants/user/device/key requires column UPDATE privilege on locked identity key only;
--- existing triggers keep identity columns immutable.
+-- Row-locking SELECT FOR UPDATE/SHARE on messaging_grants requires column UPDATE privilege on the locked identity key only;
+-- preserve_grant keeps identity columns immutable.
 GRANT UPDATE(tenant_id) ON amdn_messaging.messaging_grants TO amdn_messaging_executor;
 
 -- Execute-only application entry functions owned by amdn_messaging_executor.
@@ -351,7 +360,7 @@ BEGIN
     OR p_recipient_address IS NULL OR octet_length(p_recipient_address) NOT BETWEEN 5 AND 254
     OR p_expected_device_id IS NULL OR p_expected_device_id='00000000-0000-0000-0000-000000000000'::uuid
     OR p_expected_key_id IS NULL OR p_expected_key_id='00000000-0000-0000-0000-000000000000'::uuid
-    OR p_envelope_version<>'amdn-envelope/1' OR p_content_type<>'application/octet-stream'
+    OR p_envelope_version IS DISTINCT FROM 'amdn-envelope/1' OR p_content_type IS DISTINCT FROM 'application/octet-stream'
     OR p_encryption_profile IS NULL OR octet_length(p_encryption_profile) NOT BETWEEN 3 AND 64
     OR p_encryption_profile !~ '^[a-z][a-z0-9-]{0,58}/[1-9][0-9]{0,3}$'
     OR p_ciphertext IS NULL OR octet_length(p_ciphertext) NOT BETWEEN 1 AND 131072
@@ -370,13 +379,9 @@ BEGIN
     FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('outcome','forbidden'); END IF;
 
-  -- Require current active enrolled device AND active bound messaging key for the sender.
-  SELECT d.device_id,k.key_id INTO v_sender_device,v_sender_key
-  FROM amdn_identity.devices d
-  JOIN amdn_identity.identity_key_records k
-    ON k.tenant_id=d.tenant_id AND k.user_id=d.user_id AND k.device_id=d.device_id
-  WHERE d.tenant_id=p_tenant AND d.user_id=v_ctx.user_id
-    AND d.status='credential_active' AND k.status='active';
+  -- Require current active enrolled device AND active bound messaging key for the sender, locked FOR SHARE.
+  SELECT k.device_id,k.key_id INTO v_sender_device,v_sender_key
+  FROM amdn_messaging.lock_sender_key(p_tenant,v_ctx.user_id) k;
   IF NOT FOUND THEN RETURN jsonb_build_object('outcome','forbidden'); END IF;
 
   -- Exact-byte idempotency check (after re-verifying current sender authorization).
@@ -394,7 +399,6 @@ BEGIN
   -- Resolve and verify recipient address, receive policy and expected immutable device/key snapshot.
   SELECT * INTO v_rec FROM amdn_messaging.resolve_recipient_snapshot(p_recipient_address);
   IF NOT FOUND THEN RETURN jsonb_build_object('outcome','not_found'); END IF;
-  IF NOT v_rec.receive_enabled THEN RETURN jsonb_build_object('outcome','forbidden'); END IF;
   IF v_rec.device_id<>p_expected_device_id OR v_rec.key_id<>p_expected_key_id
     OR v_rec.profile<>p_encryption_profile THEN
     RETURN jsonb_build_object('outcome','conflict');
@@ -509,7 +513,7 @@ BEGIN
 
   SELECT * INTO v_rec FROM amdn_messaging.resolve_recipient_snapshot(p_address);
   -- Unknown, inactive and non-receiving recipients share 404 to reduce directory enumeration.
-  IF NOT FOUND OR NOT v_rec.receive_enabled THEN
+  IF NOT FOUND THEN
     RETURN jsonb_build_object('outcome','not_found');
   END IF;
 
@@ -531,6 +535,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA amdn_messaging
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA amdn_messaging
   FROM PUBLIC,amdn_identity_runtime,amdn_identity_provisioner,amdn_identity_enrollment,amdn_identity_ceremony_executor,amdn_messaging_app;
 GRANT EXECUTE ON FUNCTION amdn_messaging.messaging_context(uuid,text,text),
+  amdn_messaging.lock_sender_key(uuid,uuid),
   amdn_messaging.resolve_recipient_snapshot(text) TO amdn_messaging_executor;
 
 -- Atomic ownership transfer of the three application entry functions to amdn_messaging_executor.
