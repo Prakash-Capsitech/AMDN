@@ -42,6 +42,7 @@ crypto-restore:
 
 crypto-test:
 	npm test --prefix clients/crypto
+	node --test clients/crypto/mls-adapter.test.mjs
 
 crypto-spike:
 	npm run spike --prefix clients/crypto

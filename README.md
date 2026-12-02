@@ -41,8 +41,12 @@ forced RLS and `MessagingStore`), and F2.4 adds
 [opt-in message submission, status and directory HTTP](docs/security/messaging-http.md)
 (default-disabled Gateway routes `POST /v1/messages`, `GET /v1/messages/{id}/status`
 and `GET /v1/directory/{address}` with migration 010 preflight, explicit
-fail-closed profile allowlist and global/actor/tenant budgets).
-Full enrollment UI, key-binding ceremonies, policy-mutation APIs, client MLS integration, worker message delivery, production encryption, a complete web application and
+fail-closed profile allowlist and global/actor/tenant budgets). F2.5 adds the
+[candidate `ts-mls 1.6.4` client adapter and F2 exit-gate acceptance](docs/security/f2-client-crypto-acceptance.md)
+with mandatory out-of-band fingerprint verification on first contact and device/key
+replacement, proving zero plaintext in provider storage, outbox, audit or logs
+across two tenants (`productionApproved = false`; E01–E06 remain open).
+Full enrollment UI, key-binding ceremonies, policy-mutation APIs, worker message delivery, production encryption, a complete web application and
 production deployment are not implemented.
 An isolated synthetic [MLS experiment](clients/crypto/README.md) runs in Node and
 Chrome; it is not an application encryption adapter. The separate

@@ -1,7 +1,9 @@
 # F0 encryption experiment
 
-Disposable MLS 1.0 feasibility code; **synthetic messages only**. No production
-library or protocol is approved. Read the
+Disposable MLS 1.0 feasibility code (`spike.mjs`) and the F2.5
+[candidate client adapter](../../docs/security/f2-client-crypto-acceptance.md)
+(`mls-adapter.mjs`, `PRODUCTION_APPROVED = false`); **synthetic messages only**.
+No production library or protocol is approved. Read the
 [assessment and evidence](../../docs/security/encryption-feasibility.md).
 
 Use the Node version selected by the repository .nvmrc (for example, nvm install then nvm use).

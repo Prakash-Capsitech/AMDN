@@ -117,7 +117,11 @@ The following acceptance evidence remains pending:
   default-disabled Gateway HTTPS routes (`POST /v1/messages`,
   `GET /v1/messages/{id}/status`, `GET /v1/directory/{address}`), migration 010
   preflight, scopes, budgets and RFC 9457 Problem conformance.
-  Client MLS integration, browser qualification, worker/routing, deployment and complete production integration remain
+  The [F2.5 exit-gate guide](../../docs/security/f2-client-crypto-acceptance.md)
+  owns real two-tenant `ts-mls 1.6.4` candidate client integration, server/client
+  fingerprint parity, mandatory OOB verification on first contact and device/key
+  replacement, and zero-plaintext proof across storage, outbox, audit and logs.
+  Key-binding ceremonies, browser qualification, worker/routing, deployment and complete production integration remain
   pending. P01 is not complete.
 - **P02:** forged broker provenance, device ownership/revocation, receipt ordering,
   reconnect cursors, retention/expiry races, quotas and noisy-neighbor backlog load.
