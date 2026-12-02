@@ -449,7 +449,7 @@ public sealed class MessagingPersistenceTests
         await GrantAllMessagingActionsAsync(bob.Postman);
 
         // Guarded MessagingDatabase.Pool rejects every foreign login, startup options and sync open.
-        foreach (var wrong in new[] { "runtime", "provisioner", "enrollment", "migrator", "dual" })
+        foreach (var wrong in new[] { "runtime", "provisioner", "enrollment", "migrator", "dual", "delivery" })
         {
             await using var rejected = MessagingDatabase.Pool(_state.IdentityConnection(wrong), 1);
             await Assert.ThrowsAsync<InvalidOperationException>(async () => { await using var _ = await rejected.OpenConnectionAsync(); });
@@ -555,11 +555,11 @@ public sealed class MessagingPersistenceTests
             }
         }
 
-        // All 5 amdn_messaging tables have ENABLE + FORCE RLS, executor has zero amdn_identity table privileges,
+        // All 8 amdn_messaging tables have ENABLE + FORCE RLS, executor has zero amdn_identity table privileges,
         // and state-transition / retention / immutability triggers hold.
         await using (var owner = await OwnerAsync())
         {
-            Assert.Equal(5L, await SqlAsync(owner, """
+            Assert.Equal(8L, await SqlAsync(owner, """
                 SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
                 WHERE n.nspname='amdn_messaging' AND c.relkind='r' AND c.relrowsecurity AND c.relforcerowsecurity
                 """));

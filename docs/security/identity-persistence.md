@@ -101,7 +101,9 @@ with no application write privileges. Migration 009 adds
 [encrypted message persistence and transactional outbox](messaging-persistence.md);
 rerun [roles.sql](../../src/Infrastructure/Identity/Migrations/roles.sql) before applying it.
 Migration 010 adds the [opt-in messaging HTTP preflight function](messaging-http.md)
-(`amdn_messaging.authorize_action`).
+(`amdn_messaging.authorize_action`). Migration 011 adds the
+[durable delivery storage and worker execution boundary](delivery-storage.md);
+rerun [roles.sql](../../src/Infrastructure/Identity/Migrations/roles.sql) before applying it.
 Applied migrations remain unchanged. Reapplying the same version is a no-op; a changed applied checksum
 fails. Later schema changes need new versioned migrations, not edits to applied SQL.
 There is no automatic Gateway migration or deployment CLI. F1.3 adds explicit

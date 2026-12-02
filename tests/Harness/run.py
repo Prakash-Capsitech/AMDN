@@ -36,7 +36,7 @@ class Run:
         self.private = Path(tempfile.mkdtemp(prefix=self.run_id + "-", dir=local))
         self.evidence = ROOT / ".local/harness-evidence" / self.run_id
         self.evidence.mkdir(parents=True, mode=0o700)
-        self.secrets = [secrets.token_hex(32) for _ in range(9)]
+        self.secrets = [secrets.token_hex(32) for _ in range(10)]
         self.env = dict(os.environ, HARNESS_RUN_ID=self.run_id,
                         HARNESS_PRIVATE_DIR=str(self.private),
                         AMDN_HARNESS_STATE=str(self.private / "state.json"),
@@ -191,6 +191,10 @@ class Run:
                   f"NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '{self.secrets[8]}';\n"
                   f"GRANT amdn_messaging_app TO harness_messaging_app WITH INHERIT TRUE, SET FALSE;\n"
                   f"GRANT CONNECT ON DATABASE amdn_harness TO harness_messaging_app;\n")
+        roles += (f"CREATE ROLE harness_delivery_worker LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS "
+                  f"NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '{self.secrets[9]}';\n"
+                  f"GRANT amdn_delivery_worker TO harness_delivery_worker WITH INHERIT TRUE, SET FALSE;\n"
+                  f"GRANT CONNECT ON DATABASE amdn_harness TO harness_delivery_worker;\n")
         roles += "GRANT CREATE ON DATABASE amdn_harness TO amdn_identity_owner;\n"
         self.command(self.docker + ["exec", "-i", ids["postgres"], "psql", "-X", "-v",
                      "ON_ERROR_STOP=1", "-U", "postgres", "-d", "amdn_harness"], "identity-roles", data=roles)
@@ -201,6 +205,7 @@ class Run:
                      IdentityEnrollmentPassword=self.secrets[6],
                      IdentityDualRolePassword=self.secrets[7],
                      MessagingAppPassword=self.secrets[8],
+                     DeliveryWorkerPassword=self.secrets[9],
                      PostgresContainer=ids["postgres"], NatsContainer=ids["nats"])
         (self.private / "state.json").write_text(json.dumps(state))
         (self.private / "state.json").chmod(0o600)

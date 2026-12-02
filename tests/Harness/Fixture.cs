@@ -30,7 +30,8 @@ internal sealed record Job(Guid Event, Guid Envelope, Principal Sender, Principa
 internal sealed record RunState(string RunId, int PostgresPort, int NatsPort, string AppPassword,
     string NatsToken, string PostgresContainer, string NatsContainer,
     string IdentityRuntimePassword, string IdentityProvisionerPassword, string IdentityMigrationPassword,
-    string IdentityEnrollmentPassword, string IdentityDualRolePassword, string MessagingAppPassword)
+    string IdentityEnrollmentPassword, string IdentityDualRolePassword, string MessagingAppPassword,
+    string DeliveryWorkerPassword)
 {
     public static RunState Load()
     {
@@ -63,7 +64,12 @@ internal sealed record RunState(string RunId, int PostgresPort, int NatsPort, st
         Host = "127.0.0.1",
         Port = PostgresPort,
         Database = "amdn_harness",
-        Username = role == "messaging" ? "harness_messaging_app" : "harness_identity_" + role,
+        Username = role switch
+        {
+            "messaging" => "harness_messaging_app",
+            "delivery" => "harness_delivery_worker",
+            _ => "harness_identity_" + role
+        },
         Password = role switch
         {
             "runtime" => IdentityRuntimePassword,
@@ -72,6 +78,7 @@ internal sealed record RunState(string RunId, int PostgresPort, int NatsPort, st
             "enrollment" => IdentityEnrollmentPassword,
             "dual" => IdentityDualRolePassword,
             "messaging" => MessagingAppPassword,
+            "delivery" => DeliveryWorkerPassword,
             _ => throw new ArgumentException("Unknown identity role")
         },
         Timeout = 5,
