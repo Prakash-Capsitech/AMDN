@@ -67,7 +67,7 @@ JSON):
   forged/plaintext/duplicate/escaped-duplicate rejection,
   canonical UUID/address/timestamp/base64url checks, expiry boundaries and
   `MessageStatusProjection` invariants.
-- This slice does not persist envelopes or outbox events (F2.3), expose HTTP
+- This slice does not persist envelopes or outbox events ([F2.3](messaging-persistence.md)), expose HTTP
   messaging/directory routes (F2.4), integrate client `ts-mls` encryption or
   peer fingerprint verification (F2.5), or close Proposed [ADRs](../adr/README.md),
   E01–E06, A01–A07, [P01–P03](../../tests/Harness/README.md#evidence-and-scope)

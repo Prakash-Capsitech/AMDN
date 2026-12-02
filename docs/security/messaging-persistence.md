@@ -29,13 +29,15 @@ creates five forced-RLS tables in the dedicated `amdn_messaging` schema:
   recipient routing snapshot (`recipient_address`, `recipient_tenant_id`,
   `recipient_user_id`, `recipient_postman_id`, `recipient_device_id`,
   `recipient_key_id`), `UNIQUE(tenant_id, sender_user_id, client_message_id)`,
-  composite foreign keys to both sender and recipient `postmen`, `devices`,
-  `identity_key_records` and `communication_addresses`, and monotonic
-  delivery-state invariants (`ACCEPTED` start, terminal states immutable,
-  strictly incrementing `state_version`). There are no plaintext or private-key
-  columns.
+  composite foreign keys to sender `postmen`, `devices` and
+  `identity_key_records` and to recipient `postmen` and `identity_key_records`,
+  a foreign key to `communication_addresses`, and delivery-state invariants
+  (`ACCEPTED` start, permitted delivery-state transitions only, terminal states
+  immutable, strictly incrementing `state_version`). There are no plaintext or
+  private-key columns.
 - **`amdn_messaging.delivery_events`**: append-only delivery state transitions
-  per `(tenant_id, envelope_id, state_version)` starting at `(1, NULL, 'ACCEPTED', 'none')`.
+  per `(tenant_id, envelope_id, state_version)` starting at `(1, NULL, 'ACCEPTED', 'none')`
+  and enforcing permitted state transitions for `state_version > 1`.
   `UPDATE`, `DELETE` and `TRUNCATE` are rejected (`23514`).
 - **`amdn_messaging.outbox_events`**: transactional outbox carrying only
   immutable UUIDs and minimal routing references (`event_id`, `tenant_id`,
@@ -89,7 +91,11 @@ encryption_profile)` snapshot, and `envelopes`, `delivery_events`,
 [EnrollmentDatabase.cs](../../src/Enrollment/EnrollmentDatabase.cs) enforce
 mutual role non-overlap, reject table ownership across `amdn_identity`,
 `amdn_enrollment` and `amdn_messaging`, disable startup `Options` and reject
-sync connection opens.
+sync connection opens. Before applying migration 009 via
+[applying migrations](identity-persistence.md#applying-migrations), rerun
+[roles.sql](../../src/Infrastructure/Identity/Migrations/roles.sql) and
+provision a distinct non-privileged login inheriting only `amdn_messaging_app`
+(`WITH INHERIT TRUE, SET FALSE`).
 
 ## Internal store bridge
 
