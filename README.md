@@ -48,8 +48,8 @@ replacement, proving zero plaintext in provider storage, outbox, audit or logs
 across two tenants (`productionApproved = false`; E01–E06 remain open).
 Full enrollment UI, key-binding ceremonies, policy-mutation APIs, worker message delivery, production encryption, a complete web application and
 production deployment are not implemented.
-An isolated synthetic [MLS experiment](clients/crypto/README.md) runs in Node and
-Chrome; it is not an application encryption adapter. The separate
+The isolated synthetic [MLS experiment](clients/crypto/README.md) (`spike.mjs`) runs in Node and
+Chrome alongside the F2.5 candidate client adapter (`mls-adapter.mjs`); neither is approved for production encryption. The separate
 [F0.5 harness](tests/Harness/README.md) exercises real PostgreSQL and JetStream
 with synthetic identities, forced RLS, connection reuse and process crashes.
 The delivery model remains a fixture baseline; see the harness guide for application
@@ -104,7 +104,7 @@ It has no delivery handlers yet.
 | src/Contracts | Shared reviewed contracts |
 | src/Provisioning | Separate operator-only provisioning service and credential boundary |
 | src/Workers | Separate delivery and outbox process host |
-| clients/web and clients/crypto | Browser enrollment adapter and isolated MLS feasibility experiment |
+| clients/web and clients/crypto | Browser enrollment adapter, isolated MLS experiment and F2.5 candidate client adapter |
 | tests | Integration, unit, isolation, reliability, performance and hook checks |
 | deploy | Future local integration and deployment manifests |
 | docs | Architecture, decisions, security, protocols and F0 acceptance |

@@ -63,7 +63,7 @@ for the boundary between token validation and pending production integration.
 
 ## Git and agent instructions
 
-Use the Node version selected by .nvmrc. Run `make crypto-restore` before `make verify`;
+Use the Node version selected by .nvmrc. Run `make crypto-restore` before `make verify` and `make harness-test`;
 `make crypto-browser` separately tests the synthetic exchange in Chrome.
 Run `make contracts-restore` with Python 3.12 and venv support before `make verify`.
 It installs hash-locked, wheel-only development validators into ignored .tools/contracts.

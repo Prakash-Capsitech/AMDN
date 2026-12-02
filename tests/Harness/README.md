@@ -9,6 +9,8 @@ Chrome is also required for browser enrollment (google-chrome on PATH or CHROME_
 It runs in a fresh disposable profile with its sandbox enabled and trust pinned
 only to the fixture certificate. There is no existing-user browser attachment,
 system certificate installation or private-key export.
+Node from `.nvmrc` and `make crypto-restore` are also required for the F2.5
+candidate MLS acceptance probe.
 
 The runner restores locked NuGet dependencies, builds and verifies formatting of
 the standalone test project, then runs xUnit against real PostgreSQL and NATS

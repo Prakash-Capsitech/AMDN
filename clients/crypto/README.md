@@ -11,7 +11,7 @@ From the repository root:
 
 ```sh
 make crypto-restore  # locked install without scripts, then dependency-tree validation
-make crypto-test     # behavioral/negative scenarios
+make crypto-test     # spike and candidate-adapter behavioral/negative scenarios
 make crypto-spike    # safe status-only offline exchange
 make crypto-browser  # Chrome required; CHROME_BIN may specify its executable
 ```
@@ -24,7 +24,7 @@ python3 -m http.server 5081 --bind 127.0.0.1 --directory clients/crypto
 
 Open http://127.0.0.1:5081/browser-smoke.html and stop the server afterward.
 No React app, provider endpoint, production key storage or deployment is included.
-The page runs the same module as Node with local import maps and no CDN code.
+The page runs `spike.mjs` with local import maps and no CDN code.
 All clients and relay are in one page/process.
 
 Tests intentionally prove stale-state rollback permits replay. Never export

@@ -26,15 +26,18 @@ ceremonies, F3 worker delivery, P01–P03 and N01/N02 explicitly open.
     explicitly pins the peer's 64-character hex fingerprint out of band
     (`trustOutOfBand`). A provider `GET /v1/directory/{address}` response can
     never create or silently update a pin.
-  - Any key substitution or recipient device/key replacement causes a
-    fingerprint mismatch (`PeerIdentityChangedError`) and refuses to seal or
-    open messages until explicit out-of-band re-verification.
-  - Existing MLS conversations cannot be carried across a recipient device or
-    key replacement (`PeerIdentityChangedError`), requiring a fresh conversation
+  - Any key substitution, cross-contact directory substitution (checked against
+    caller-supplied `expectedAddress` in `verifyDirectoryEntry`) or peer
+    device/key replacement fails closed (`PeerIdentityChangedError`) and
+    refuses to seal or open messages until explicit out-of-band
+    re-verification.
+  - Existing MLS conversations cannot be carried across a peer device or key
+    replacement (`PeerIdentityChangedError`), requiring a fresh conversation
     after out-of-band re-verification.
 - **Candidate wire framing & metadata binding (`MlsCandidateClient`)**:
   - Private key material and MLS group state remain in private class fields and
-    never cross the HTTP or database boundary.
+    never cross the HTTP or database boundary. Per-conversation exclusivity
+    rejects overlapping MLS operations on the same conversation.
   - Initial messages bundle `MLS Welcome` + `MLS PrivateMessage` (`AMDN1`
     header) and follow-ups carry `MLS PrivateMessage` (`AMDN2` header) within
     the 128 KiB ciphertext ceiling, binding `(profile, conversation_id,

@@ -7,6 +7,8 @@ Encrypted envelope validation, persistence, durable delivery and receipts.
 [encrypted message persistence and transactional outbox](../../docs/security/messaging-persistence.md)
 under `src/Infrastructure/Messaging`, and F2.4 adds default-disabled
 [Gateway messaging HTTP routes](../../docs/security/messaging-http.md) in
-`src/Gateway/MessagingHttp.cs`. Client MLS integration, `Delivery`, outbox
-relay publication and `Receipts` remain pending boundaries (see the
+`src/Gateway/MessagingHttp.cs`. See
+[F2.5 candidate client crypto acceptance](../../docs/security/f2-client-crypto-acceptance.md)
+for the candidate `ts-mls 1.6.4` adapter; `Delivery`, outbox relay publication,
+`Receipts` and production crypto approval remain pending boundaries (see the
 [F2 plan](../../docs/plan/f2.md)).
