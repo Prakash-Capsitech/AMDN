@@ -49,6 +49,7 @@ public sealed partial class DeliveryWorkerSettings
         if (string.IsNullOrWhiteSpace(DatabaseConnectionString)
             || MaximumPoolSize is < 1 or > 20
             || string.IsNullOrWhiteSpace(NatsUrl)
+            || NatsUrl.Any(c => char.IsControl(c) || char.IsWhiteSpace(c))
             || string.IsNullOrWhiteSpace(NatsAuthToken)
             || NatsAuthToken.Any(char.IsControl)
             || !StreamPattern().IsMatch(StreamName)
@@ -66,8 +67,9 @@ public sealed partial class DeliveryWorkerSettings
         if (!Uri.TryCreate(NatsUrl, UriKind.Absolute, out var uri)
             || (uri.Scheme != "nats" && uri.Scheme != "tls")
             || uri.UserInfo.Length != 0
-            || uri.Query.Length != 0
-            || uri.Fragment.Length != 0
+            || uri.AbsolutePath is not ("" or "/")
+            || NatsUrl.IndexOfAny(['?', '#']) >= 0
+            || uri.Port == 0
             || string.IsNullOrWhiteSpace(uri.Host))
         {
             return false;

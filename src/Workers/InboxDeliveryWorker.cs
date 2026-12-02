@@ -48,9 +48,26 @@ public sealed class InboxDeliveryProcessor(DeliveryWorkerRuntime runtime)
                 return "retry_exhausted";
             }
 
-            await message.NakAsync(delay: TimeSpan.FromMilliseconds(200), cancellationToken: cancellationToken);
+            var retryDelay = CalculateRetryDelay(delivered, runtime.Settings.PollIntervalMs, runtime.Settings.AckWaitSeconds);
+            await message.NakAsync(delay: retryDelay, cancellationToken: cancellationToken);
             return "retry_scheduled";
         }
+    }
+
+    public static TimeSpan CalculateRetryDelay(ulong deliveredCount, int pollIntervalMs, int ackWaitSeconds)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pollIntervalMs);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ackWaitSeconds);
+
+        var maxDelayMs = (long)ackWaitSeconds * 1000L;
+        var delayMs = (long)pollIntervalMs;
+        var doublings = deliveredCount > 1 ? deliveredCount - 1 : 0;
+        for (ulong i = 0; i < doublings && delayMs < maxDelayMs; i++)
+        {
+            delayMs = delayMs > maxDelayMs / 2 ? maxDelayMs : delayMs * 2;
+        }
+
+        return TimeSpan.FromMilliseconds(Math.Min(delayMs, maxDelayMs));
     }
 }
 
@@ -66,7 +83,8 @@ public sealed class InboxDeliveryWorker(
             try
             {
                 var consumer = await runtime.EnsureTopologyAsync(stoppingToken);
-                await foreach (var message in consumer.ConsumeAsync<byte[]>(cancellationToken: stoppingToken))
+                var consumeOpts = new NatsJSConsumeOpts { MaxMsgs = runtime.Settings.BatchSize };
+                await foreach (var message in consumer.ConsumeAsync<byte[]>(opts: consumeOpts, cancellationToken: stoppingToken))
                 {
                     await processor.ProcessMessageAsync(message, stoppingToken);
                 }

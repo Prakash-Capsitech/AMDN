@@ -22,7 +22,8 @@ pending (F3.3–F3.5).
 - When `Enabled = true`: requires a valid PostgreSQL connection string with no
   startup `Options` (validated on physical open by `DeliveryDatabase.Pool` as
   an execute-only `amdn_delivery_worker` login), an authenticated `nats://` or
-  `tls://` URL without userinfo/query/fragment, a non-empty `NatsAuthToken`,
+  `tls://` URL without whitespace/control characters, userinfo, non-empty path,
+  query, fragment or port `0`, a non-empty `NatsAuthToken`,
   strict `StreamName` / `SubjectName` (no wildcards) / `ConsumerName`, and
   bounded `MaximumPoolSize` (`1..20`), `BatchSize` (`1..100`), `PollIntervalMs`
   (`50..60000`), `MaxDeliverAttempts` (`1..20`) and `AckWaitSeconds` (`1..300`).
@@ -41,16 +42,20 @@ pending (F3.3–F3.5).
   `DeliveryStore.MarkOutboxPublishedAsync` (`ACCEPTED -> QUEUED`, never
   regressing `INBOX_STORED`).
 - **`InboxDeliveryWorker` / `InboxDeliveryProcessor`**: consumes messages from
-  the durable explicit-ack JetStream consumer, terminates malformed poison
-  messages via `AckTerminateAsync` without touching PostgreSQL, calls
+  the durable explicit-ack JetStream consumer (with both broker `MaxAckPending`
+  and consumer prefetch `MaxMsgs` bounded to `BatchSize`), terminates malformed
+  poison messages via `AckTerminateAsync` without touching PostgreSQL, calls
   `DeliveryStore.DeliverToInboxAsync` (which verifies immutable outbox/envelope
   provenance, deduplicates on `processed_events`, checks post-lock expiry and
   recipient authority, and commits `inbox_deliveries` + `INBOX_STORED`
   atomically), and acknowledges the broker message (`AckAsync`) **only after**
   PostgreSQL commits. Broker ACK never produces `DEVICE_ACKED`. Transient
-  database errors schedule redelivery (`NakAsync`) up to `MaxDeliverAttempts`
-  and attempt `RecordDeliveryFailureAsync(..., "retry_exhausted")` when the
-  retry budget is exhausted.
+  database errors schedule redelivery (`NakAsync`) with bounded exponential
+  backoff derived from `PollIntervalMs` (`PollIntervalMs * 2^(delivered - 1)`,
+  capped by `AckWaitSeconds`) up to `MaxDeliverAttempts` and attempt
+  `RecordDeliveryFailureAsync(..., "retry_exhausted")` when the retry budget is
+  exhausted. Envelopes stranded in `QUEUED` past `MaxDeliverAttempts` during a
+  prolonged database outage rely on F3.3 expiry/sweep handling.
 
 ## Evidence and remaining work
 

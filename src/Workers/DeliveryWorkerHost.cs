@@ -76,6 +76,7 @@ public sealed class DeliveryWorkerRuntime : IDisposable, IAsyncDisposable
                 AckPolicy = ConsumerConfigAckPolicy.Explicit,
                 AckWait = TimeSpan.FromSeconds(Settings.AckWaitSeconds),
                 MaxDeliver = Settings.MaxDeliverAttempts,
+                MaxAckPending = Settings.BatchSize,
                 FilterSubject = Settings.SubjectName
             }, cancellationToken);
         }

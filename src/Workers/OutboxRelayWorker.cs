@@ -53,7 +53,8 @@ public sealed class OutboxRelayWorker(
             catch (Exception)
             {
                 logger.LogWarning("Outbox relay waiting for broker topology initialization.");
-                await Task.Delay(TimeSpan.FromMilliseconds(runtime.Settings.PollIntervalMs), stoppingToken);
+                try { await Task.Delay(TimeSpan.FromMilliseconds(runtime.Settings.PollIntervalMs), stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             }
         }
 

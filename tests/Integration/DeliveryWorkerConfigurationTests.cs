@@ -20,6 +20,14 @@ public sealed class DeliveryWorkerConfigurationTests
     [InlineData("DeliveryWorkers:NatsUrl", "http://127.0.0.1:4222")]
     [InlineData("DeliveryWorkers:NatsUrl", "nats://user:pass@127.0.0.1:4222")]
     [InlineData("DeliveryWorkers:NatsUrl", "nats://127.0.0.1:4222?token=leak")]
+    [InlineData("DeliveryWorkers:NatsUrl", "nats://127.0.0.1:4222?")]
+    [InlineData("DeliveryWorkers:NatsUrl", "nats://127.0.0.1:4222#frag")]
+    [InlineData("DeliveryWorkers:NatsUrl", "nats://127.0.0.1:4222#")]
+    [InlineData("DeliveryWorkers:NatsUrl", "nats://127.0.0.1:4222/extra")]
+    [InlineData("DeliveryWorkers:NatsUrl", "nats://127.0.0.1:0")]
+    [InlineData("DeliveryWorkers:NatsUrl", " nats://127.0.0.1:4222")]
+    [InlineData("DeliveryWorkers:NatsUrl", "nats://127.0.0.1:4222\n")]
+    [InlineData("DeliveryWorkers:NatsUrl", "nats://127.0.0.1:\t4222")]
     [InlineData("DeliveryWorkers:NatsAuthToken", "")]
     [InlineData("DeliveryWorkers:StreamName", "lowercase-invalid")]
     [InlineData("DeliveryWorkers:SubjectName", "amdn.delivery.*")]
@@ -97,6 +105,79 @@ public sealed class DeliveryWorkerConfigurationTests
         Assert.False(DeliveryBrokerJob.TryParse(Encoding.UTF8.GetBytes(json.Replace(job.EventId.ToString("D"), job.EventId.ToString("D").ToUpperInvariant())), out _));
         Assert.False(DeliveryBrokerJob.TryParse("{not-json"u8, out _));
     }
+
+    [Theory]
+    [InlineData("nats://127.0.0.1:4222")]
+    [InlineData("nats://127.0.0.1:4222/")]
+    [InlineData("nats://127.0.0.1")]
+    [InlineData("tls://nats.internal:4222")]
+    public void ValidNatsUrlFormsAreAccepted(string natsUrl)
+    {
+        var settings = CreateValidSettings();
+        settings.NatsUrl = natsUrl;
+        Assert.True(settings.IsValid());
+    }
+
+    [Fact]
+    public void RetryDelayUsesBoundedExponentialBackoffFromPollIntervalCappedByAckWait()
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(100), InboxDeliveryProcessor.CalculateRetryDelay(0, 100, 5));
+        Assert.Equal(TimeSpan.FromMilliseconds(100), InboxDeliveryProcessor.CalculateRetryDelay(1, 100, 5));
+        Assert.Equal(TimeSpan.FromMilliseconds(200), InboxDeliveryProcessor.CalculateRetryDelay(2, 100, 5));
+        Assert.Equal(TimeSpan.FromMilliseconds(400), InboxDeliveryProcessor.CalculateRetryDelay(3, 100, 5));
+        Assert.Equal(TimeSpan.FromMilliseconds(800), InboxDeliveryProcessor.CalculateRetryDelay(4, 100, 5));
+        Assert.Equal(TimeSpan.FromMilliseconds(1600), InboxDeliveryProcessor.CalculateRetryDelay(5, 100, 5));
+        Assert.Equal(TimeSpan.FromMilliseconds(3200), InboxDeliveryProcessor.CalculateRetryDelay(6, 100, 5));
+        Assert.Equal(TimeSpan.FromSeconds(5), InboxDeliveryProcessor.CalculateRetryDelay(7, 100, 5));
+        Assert.Equal(TimeSpan.FromSeconds(5), InboxDeliveryProcessor.CalculateRetryDelay(ulong.MaxValue, 100, 5));
+        Assert.Equal(TimeSpan.FromSeconds(2), InboxDeliveryProcessor.CalculateRetryDelay(1, 10000, 2));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => InboxDeliveryProcessor.CalculateRetryDelay(1, 0, 5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => InboxDeliveryProcessor.CalculateRetryDelay(1, 100, 0));
+    }
+
+    [Fact]
+    public async Task OutboxRelayWorkerExitsCleanlyWhenCancelledDuringTopologyRetryDelay()
+    {
+        var settings = CreateValidSettings();
+        settings.PollIntervalMs = 30000;
+        var runtime = new DeliveryWorkerRuntime(Options.Create(settings));
+        await runtime.DisposeAsync();
+
+        var retryDelayEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logger = new SignalLogger<OutboxRelayWorker>(() => retryDelayEntered.TrySetResult());
+        using var worker = new OutboxRelayWorker(runtime, new OutboxRelayProcessor(runtime), logger);
+
+        await worker.StartAsync(CancellationToken.None);
+        await retryDelayEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await worker.StopAsync(CancellationToken.None);
+
+        Assert.NotNull(worker.ExecuteTask);
+        Assert.Equal(TaskStatus.RanToCompletion, worker.ExecuteTask.Status);
+    }
+
+    private sealed class SignalLogger<T>(Action onLog) : ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => onLog();
+    }
+
+    private static DeliveryWorkerSettings CreateValidSettings() => new()
+    {
+        Enabled = true,
+        DatabaseConnectionString = "Host=127.0.0.1;Database=not-opened;Username=synthetic",
+        MaximumPoolSize = 2,
+        NatsUrl = "nats://127.0.0.1:4222",
+        NatsAuthToken = "synthetic-token",
+        StreamName = "AMDN_DELIVERY",
+        SubjectName = "amdn.delivery.events",
+        ConsumerName = "delivery_worker",
+        BatchSize = 20,
+        PollIntervalMs = 100,
+        MaxDeliverAttempts = 5,
+        AckWaitSeconds = 5
+    };
 
     private static Dictionary<string, string?> ValidConfig() => new()
     {

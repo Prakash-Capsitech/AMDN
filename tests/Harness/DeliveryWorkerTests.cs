@@ -151,6 +151,7 @@ public sealed class DeliveryWorkerTests
         // Build runtime directly (without starting background loops) for deterministic sequence assertions.
         await using var runtime = CreateRuntime(_state, streamName, subjectName, consumerName);
         var consumer = await runtime.EnsureTopologyAsync(CancellationToken.None);
+        Assert.Equal(runtime.Settings.BatchSize, consumer.Info.Config.MaxAckPending);
         var relay = new OutboxRelayProcessor(runtime);
         var inboxProcessor = new InboxDeliveryProcessor(runtime);
 
