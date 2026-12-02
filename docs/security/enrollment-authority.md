@@ -56,7 +56,7 @@ the response and transport obligations implemented by the opt-in HTTP adapter.
 | Principal | Authority |
 | --- | --- |
 | amdn_identity_enrollment | Non-login group; schema/type usage and EXECUTE on exactly five entry functions after 007; no identity table/column read or write |
-| Dedicated enrollment login | Inherits only the enrollment group; no owner, executor, runtime or provisioner membership |
+| Dedicated enrollment login | Inherits only the enrollment group; no owner, executor, runtime, provisioner or messaging membership |
 | amdn_identity_ceremony_executor | Non-login, non-owner, non-BYPASSRLS definer role; owns the entry functions and has explicit scoped table/column/helper privileges |
 | amdn_identity_owner | Existing trusted migration owner; applies schema/privilege changes and owns the narrow context bootstrap lookup |
 
@@ -125,7 +125,7 @@ owns the required migration level before enabling routes.
 
 Provision a distinct non-superuser, non-BYPASSRLS login through the administrator's
 secret-management process. Grant only `amdn_identity_enrollment` with INHERIT TRUE
-and SET FALSE. Do not reuse runtime, provisioning or migration credentials. No
+and SET FALSE. Do not reuse runtime, provisioning, messaging or migration credentials. No
 login or password is installed by repository SQL; harness credentials are generated
 for disposable services and removed at teardown. Explicit device.manage grants
 and enabled RP configuration require the separate

@@ -131,22 +131,32 @@ public static partial class MessageSubmissionParser
     public static string EncodeBase64Url(ReadOnlySpan<byte> bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private static (EnvelopeValidationError Error, byte[]? Bytes) DecodeCanonicalBase64Url(string text)
+    public static bool IsValidCanonicalBase64Url(string? text, int maximumLength) =>
+        text is not null && text.Length <= maximumLength && TryDecodeCanonicalBase64Url(text, out _);
+
+    private static bool TryDecodeCanonicalBase64Url(string text, out byte[]? bytes)
     {
-        if (text.Length == 0) return (EnvelopeValidationError.InvalidField, null);
-        if (text.Length % 4 == 1) return (EnvelopeValidationError.InvalidField, null);
+        bytes = null;
+        if (text.Length == 0 || text.Length % 4 == 1) return false;
         foreach (var c in text)
-            if (!(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return (EnvelopeValidationError.InvalidField, null);
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return false;
 
         var padded = text.Replace('-', '+').Replace('_', '/') + new string('=', (4 - text.Length % 4) % 4);
-        byte[] bytes;
-        try { bytes = Convert.FromBase64String(padded); }
-        catch (FormatException) { return (EnvelopeValidationError.InvalidField, null); }
+        byte[] decoded;
+        try { decoded = Convert.FromBase64String(padded); }
+        catch (FormatException) { return false; }
 
-        if (bytes.Length == 0) return (EnvelopeValidationError.InvalidField, null);
-        if (bytes.Length > EnvelopeValidationPolicy.ContractMaximumCiphertextBytes) return (EnvelopeValidationError.CiphertextTooLarge, null);
-        // Round-trip equality rejects non-zero trailing bits in the final base64url character.
-        if (EncodeBase64Url(bytes) != text) return (EnvelopeValidationError.InvalidField, null);
+        if (decoded.Length == 0 || EncodeBase64Url(decoded) != text) return false;
+        bytes = decoded;
+        return true;
+    }
+
+    private static (EnvelopeValidationError Error, byte[]? Bytes) DecodeCanonicalBase64Url(string text)
+    {
+        if (!TryDecodeCanonicalBase64Url(text, out var bytes))
+            return (EnvelopeValidationError.InvalidField, null);
+        if (bytes!.Length > EnvelopeValidationPolicy.ContractMaximumCiphertextBytes)
+            return (EnvelopeValidationError.CiphertextTooLarge, null);
         return (EnvelopeValidationError.None, bytes);
     }
 

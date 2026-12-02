@@ -67,9 +67,10 @@ HTTP test traverses real JWT validation before the actual persistence adapter.
 `IdentityDatabase` creates bounded Npgsql pools with reset-on-close, no multiplexing
 or ambient transaction enlistment, and no parameter/error-detail logging. Each new
 physical connection checks group membership, dangerous role attributes and relation
-ownership, including through role membership, within `amdn_identity` and
-`amdn_enrollment`. Each login must inherit its configured identity group and must
-not belong to the other identity group or the owner/enrollment/executor groups. Transactions
+ownership, including through role membership, within `amdn_identity`,
+`amdn_enrollment` and `amdn_messaging`. Each login must inherit its configured
+identity group and must not belong to the other identity group or the
+owner/enrollment/executor/messaging groups. Transactions
 set context locally, and disposal rolls back on denial, exceptions or cancellation.
 Credential rotation or database privilege changes require pool replacement. Grant
 management remains an administrator trust boundary, not continuous drift detection.
@@ -96,7 +97,9 @@ applying it. Migration 006 adds [trusted enrollment administration](enrollment-a
 See the [HTTP deployment guide](enrollment-http.md#configuration-and-deployment)
 for the migration prerequisite to enabling enrollment routes.
 Migration 008 adds the [messaging-key and address storage foundation](messaging-key-persistence.md)
-with no application write privileges.
+with no application write privileges. Migration 009 adds
+[encrypted message persistence and transactional outbox](messaging-persistence.md);
+rerun [roles.sql](../../src/Infrastructure/Identity/Migrations/roles.sql) before applying it.
 Applied migrations remain unchanged. Reapplying the same version is a no-op; a changed applied checksum
 fails. Later schema changes need new versioned migrations, not edits to applied SQL.
 There is no automatic Gateway migration or deployment CLI. F1.3 adds explicit

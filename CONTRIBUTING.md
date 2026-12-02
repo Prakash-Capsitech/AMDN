@@ -39,7 +39,7 @@ for the signed verifier/database cases run by the harness and their limits.
 The [principal and execution-role guide](docs/security/enrollment-authority.md)
 covers migration 005, administrator role bootstrap, isolated enrollment pools and
 validated-principal tests. Rerun the reviewed roles.sql bootstrap before applying
-005; never install migration or executor membership in an application login.
+005 or 009; never install migration or executor membership in an application login.
 Migration 006 adds [audited enrollment administration](docs/security/enrollment-administration.md)
 through trusted migration-owner SQL commands, with no application administration grants.
 Migration 007 adds the [opt-in HTTP boundary](docs/security/enrollment-http.md),
@@ -48,7 +48,9 @@ enabling EnrollmentApi; the guarded pool requires all five execute-only entries.
 Migration 008 adds the [messaging-key and address storage foundation](docs/security/messaging-key-persistence.md)
 with forced RLS, atomic device-revocation key cascade and no application write privileges.
 F2.2 adds pure-domain [envelope validation](docs/security/envelope-validation.md)
-tested under `make verify` with no HTTP messaging route or database writes enabled.
+tested under `make verify`, and migration 009 adds
+[encrypted message persistence and transactional outbox](docs/security/messaging-persistence.md)
+tested under `make harness-test`, with no HTTP messaging routes enabled.
 PDF exports are ignored; retain source documents and do not commit generated PDFs.
 
 The OIDC integration cases use loopback HTTP plus an ephemeral HTTPS issuer and

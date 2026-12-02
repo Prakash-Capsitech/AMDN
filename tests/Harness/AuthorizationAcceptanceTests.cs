@@ -532,17 +532,17 @@ public sealed class AuthorizationAcceptanceTests
     public async Task RoleSeparationAndPoolGuardsPreventCrossBoundaryEscalationAcrossAllLogins()
     {
         // Every guarded pool constructor rejects every foreign login.
-        foreach (var wrong in new[] { "provisioner", "enrollment", "migrator" })
+        foreach (var wrong in new[] { "provisioner", "enrollment", "migrator", "messaging" })
         {
             await using var pool = IdentityDatabase.RuntimePool(_state.IdentityConnection(wrong), 1);
             await Assert.ThrowsAsync<InvalidOperationException>(async () => { await using var _ = await pool.OpenConnectionAsync(); });
         }
-        foreach (var wrong in new[] { "runtime", "enrollment", "migrator" })
+        foreach (var wrong in new[] { "runtime", "enrollment", "migrator", "messaging" })
         {
             await using var pool = IdentityDatabase.ProvisioningPool(_state.IdentityConnection(wrong), 1);
             await Assert.ThrowsAsync<InvalidOperationException>(async () => { await using var _ = await pool.OpenConnectionAsync(); });
         }
-        foreach (var wrong in new[] { "runtime", "provisioner", "migrator", "dual" })
+        foreach (var wrong in new[] { "runtime", "provisioner", "migrator", "dual", "messaging" })
         {
             await using var pool = EnrollmentDatabase.Pool(_state.IdentityConnection(wrong), 1);
             await Assert.ThrowsAsync<InvalidOperationException>(async () => { await using var _ = await pool.OpenConnectionAsync(); });
@@ -556,8 +556,8 @@ public sealed class AuthorizationAcceptanceTests
             await Sql(migrator, "SET ROLE amdn_identity_owner");
             Assert.Equal(0L, await Sql(migrator, """
                 SELECT count(*) FROM pg_roles
-                WHERE rolname IN ('harness_identity_runtime','harness_identity_provisioner','harness_identity_enrollment','harness_identity_migrator','harness_identity_dual',
-                  'amdn_identity_owner','amdn_identity_runtime','amdn_identity_provisioner','amdn_identity_enrollment','amdn_identity_ceremony_executor')
+                WHERE rolname IN ('harness_identity_runtime','harness_identity_provisioner','harness_identity_enrollment','harness_identity_migrator','harness_identity_dual','harness_messaging_app',
+                  'amdn_identity_owner','amdn_identity_runtime','amdn_identity_provisioner','amdn_identity_enrollment','amdn_identity_ceremony_executor','amdn_messaging_app','amdn_messaging_executor')
                   AND (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication)
                 """));
             Assert.Equal(19L, await Sql(migrator, """
@@ -572,9 +572,9 @@ public sealed class AuthorizationAcceptanceTests
                 """));
         }
 
-        // Cross-boundary privilege denials for all three application logins.
-        var allGroupRoles = new[] { "amdn_identity_owner", "amdn_identity_runtime", "amdn_identity_provisioner", "amdn_identity_enrollment", "amdn_identity_ceremony_executor" };
-        foreach (var login in new[] { "runtime", "provisioner", "enrollment" })
+        // Cross-boundary privilege denials for all four application logins.
+        var allGroupRoles = new[] { "amdn_identity_owner", "amdn_identity_runtime", "amdn_identity_provisioner", "amdn_identity_enrollment", "amdn_identity_ceremony_executor", "amdn_messaging_app", "amdn_messaging_executor" };
+        foreach (var login in new[] { "runtime", "provisioner", "enrollment", "messaging" })
         {
             await using var conn = new NpgsqlConnection(_state.IdentityConnection(login));
             await conn.OpenAsync();
@@ -664,6 +664,8 @@ public sealed class AuthorizationAcceptanceTests
     [InlineData("provisioner", "amdn_identity")]
     [InlineData("runtime", "amdn_enrollment")]
     [InlineData("provisioner", "amdn_enrollment")]
+    [InlineData("runtime", "amdn_messaging")]
+    [InlineData("provisioner", "amdn_messaging")]
     public async Task IdentityPoolsRejectOtherwiseValidLoginOwningProtectedTable(string role, string schema)
     {
         NpgsqlDataSource Pool() => role == "runtime"
@@ -681,11 +683,16 @@ public sealed class AuthorizationAcceptanceTests
         await login.OpenAsync();
         var name = "pool_guard_" + Key();
         var table = schema + "." + name;
+        var extraUsage = schema == "amdn_messaging";
         try
         {
-            await Sql(owner, $"GRANT CREATE ON SCHEMA {schema} TO harness_identity_{role}");
+            await Sql(owner, extraUsage
+                ? $"GRANT USAGE, CREATE ON SCHEMA {schema} TO harness_identity_{role}"
+                : $"GRANT CREATE ON SCHEMA {schema} TO harness_identity_{role}");
             await Sql(login, $"CREATE TABLE {table}(id integer)");
-            await Sql(owner, $"REVOKE CREATE ON SCHEMA {schema} FROM harness_identity_{role}");
+            await Sql(owner, extraUsage
+                ? $"REVOKE USAGE, CREATE ON SCHEMA {schema} FROM harness_identity_{role}"
+                : $"REVOKE CREATE ON SCHEMA {schema} FROM harness_identity_{role}");
             Assert.Equal(false, await Sql(login, "SELECT has_schema_privilege(current_user,@schema,'CREATE')", ("schema", schema)));
             Assert.Equal(true, await Sql(login, """
                 SELECT c.relowner=current_user::regrole FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -696,7 +703,9 @@ public sealed class AuthorizationAcceptanceTests
         }
         finally
         {
-            await Sql(owner, $"REVOKE CREATE ON SCHEMA {schema} FROM harness_identity_{role}");
+            await Sql(owner, extraUsage
+                ? $"REVOKE USAGE, CREATE ON SCHEMA {schema} FROM harness_identity_{role}"
+                : $"REVOKE CREATE ON SCHEMA {schema} FROM harness_identity_{role}");
             await Sql(owner, $"DROP TABLE IF EXISTS {table}");
         }
 

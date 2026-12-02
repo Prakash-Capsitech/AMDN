@@ -110,7 +110,10 @@ The following acceptance evidence remains pending:
   owns integrated authorization coverage across the implemented F1 surfaces.
   The [F2.1 messaging-key guide](../../docs/security/messaging-key-persistence.md)
   owns migration 008 storage, scoped runtime reads and atomic device-revocation key cascade.
-  Browser qualification, worker/routing, deployment and complete production integration remain
+  The [F2.3 message-persistence guide](../../docs/security/messaging-persistence.md)
+  owns migration 009 forced-RLS message storage, ciphertext-free transactional outbox,
+  atomic rollback, execute-only messaging roles and internal `MessagingStore` coverage.
+  HTTP messaging routes, browser qualification, worker/routing, deployment and complete production integration remain
   pending. P01 is not complete.
 - **P02:** forged broker provenance, device ownership/revocation, receipt ordering,
   reconnect cursors, retention/expiry races, quotas and noisy-neighbor backlog load.
@@ -143,8 +146,8 @@ Each invocation generates a unique `amdn-f05-<run-id>` Compose project, isolated
 named volumes, random loopback-only published ports and disposable credentials.
 No arbitrary database URL, existing deployment or external broker is accepted.
 Bootstrap SQL runs inside only the newly created PostgreSQL container; tests get
-the restricted fixture login plus separate migration, provisioning, runtime and enrollment
-identity logins, plus a deliberately overlapping runtime/provisioner login for pool rejection tests.
+the restricted fixture login plus separate migration, provisioning, runtime, enrollment
+and messaging logins, plus a deliberately overlapping runtime/provisioner login for pool rejection tests.
 Those tests also temporarily create login-owned tables in each protected schema,
 revoke CREATE before checking rejection, and remove the tables and grants in finally blocks.
 They never receive the PostgreSQL administrator password. No production data, host directories other than

@@ -34,8 +34,12 @@ metadata stores, roles and size-one pools for two tenants and multiple users. F2
 [messaging-key and address storage foundation](docs/security/messaging-key-persistence.md)
 (migration 008 and scoped runtime reads, with no application write privileges),
 and F2.2 adds [envelope validation and messaging domain contracts](docs/security/envelope-validation.md)
-with a fail-closed encryption-profile allowlist.
-Full enrollment UI, key-binding ceremonies, policy-mutation APIs, message delivery, production encryption, a complete web application and
+with a fail-closed encryption-profile allowlist. F2.3 adds
+[encrypted message persistence and transactional outbox](docs/security/messaging-persistence.md)
+(migration 009, execute-only `amdn_messaging_app`/`amdn_messaging_executor` roles,
+forced RLS and an internal `MessagingStore` bridge, with no Gateway HTTP routes
+or worker delivery handlers enabled).
+Full enrollment UI, key-binding ceremonies, policy-mutation APIs, messaging HTTP routes, message delivery, production encryption, a complete web application and
 production deployment are not implemented.
 An isolated synthetic [MLS experiment](clients/crypto/README.md) runs in Node and
 Chrome; it is not an application encryption adapter. The separate

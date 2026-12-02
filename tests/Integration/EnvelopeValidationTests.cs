@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AMDN.Infrastructure.Messaging;
 using AMDN.Messaging.Envelopes;
 using Xunit;
 
@@ -331,6 +332,22 @@ public sealed class EnvelopeValidationTests
         Assert.Throws<ArgumentException>(() => new MessageStatusProjection(id, DeliveryState.Accepted, 1, Admission, Admission.AddSeconds(-1)));
         Assert.Throws<ArgumentException>(() => new AcceptedEnvelope(Guid.Empty, Admission));
         Assert.Throws<ArgumentException>(() => new EnvelopeSender(Guid.Empty, id, id, id, id));
+
+        var entry = new DirectoryEntryProjection("bob@tenant-b.example", id, id, id, id, id, 1, CandidateProfile, "AAECAw");
+        Assert.Equal("bob@tenant-b.example", entry.Address);
+        var maxEntry = new DirectoryEntryProjection("bob@tenant-b.example", id, id, id, id, id, 1, CandidateProfile, new string('A', DirectoryEntryProjection.MaximumPublicKeyPackageLength));
+        Assert.Equal(DirectoryEntryProjection.MaximumPublicKeyPackageLength, maxEntry.PublicKeyPackage.Length);
+        Assert.Throws<ArgumentException>(() => new DirectoryEntryProjection("Bob@tenant-b.example", id, id, id, id, id, 1, CandidateProfile, "AAECAw"));
+        Assert.Throws<ArgumentException>(() => new DirectoryEntryProjection("bob@tenant-b.example", Guid.Empty, id, id, id, id, 1, CandidateProfile, "AAECAw"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DirectoryEntryProjection("bob@tenant-b.example", id, id, id, id, id, 0, CandidateProfile, "AAECAw"));
+        Assert.Throws<ArgumentException>(() => new DirectoryEntryProjection("bob@tenant-b.example", id, id, id, id, id, 1, "BAD/1", "AAECAw"));
+        foreach (var badKey in new[] { "", "   ", "AA==", "AA+B", "AA/B", "A", "AB", new string('A', DirectoryEntryProjection.MaximumPublicKeyPackageLength + 4) })
+            Assert.Throws<ArgumentException>(() => new DirectoryEntryProjection("bob@tenant-b.example", id, id, id, id, id, 1, CandidateProfile, badKey));
+
+        Assert.True(MessagingStore.IsValidIdempotencyKey("0123456789abcdef"));
+        Assert.False(MessagingStore.IsValidIdempotencyKey("short-key"));
+        Assert.False(MessagingStore.IsValidIdempotencyKey("0123456789abcdef "));
+        Assert.False(MessagingStore.IsValidIdempotencyKey(new string('a', 129)));
     }
 
     private static byte[] BuildSubmissionBytes(
