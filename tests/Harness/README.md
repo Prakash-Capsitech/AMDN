@@ -112,8 +112,12 @@ The following acceptance evidence remains pending:
   owns migration 008 storage, scoped runtime reads and atomic device-revocation key cascade.
   The [F2.3 message-persistence guide](../../docs/security/messaging-persistence.md)
   owns migration 009 forced-RLS message storage, ciphertext-free transactional outbox,
-  atomic rollback, execute-only messaging roles and internal `MessagingStore` coverage.
-  HTTP messaging routes, browser qualification, worker/routing, deployment and complete production integration remain
+  atomic rollback, execute-only messaging roles and `MessagingStore` coverage.
+  The [F2.4 messaging-HTTP guide](../../docs/security/messaging-http.md) owns
+  default-disabled Gateway HTTPS routes (`POST /v1/messages`,
+  `GET /v1/messages/{id}/status`, `GET /v1/directory/{address}`), migration 010
+  preflight, scopes, budgets and RFC 9457 Problem conformance.
+  Client MLS integration, browser qualification, worker/routing, deployment and complete production integration remain
   pending. P01 is not complete.
 - **P02:** forged broker provenance, device ownership/revocation, receipt ordering,
   reconnect cursors, retention/expiry races, quotas and noisy-neighbor backlog load.

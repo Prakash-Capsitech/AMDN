@@ -3,7 +3,7 @@
   "info": {
     "title": "AMDN Foundation contract proposal",
     "version": "0.2.0-draft",
-    "description": "F0.4 review artifact only. No messaging endpoints or production crypto profile are implemented/approved. See http-api.md and authorization.md; A01\u2013A07, E01\u2013E06 and N01/N02 remain pending."
+    "description": "F0.4 review artifact only. No production crypto profile is approved; see ../../README.md for currently implemented opt-in endpoints. See http-api.md and authorization.md; A01\u2013A07, E01\u2013E06 and N01/N02 remain pending."
   },
   "servers": [
     {
@@ -619,7 +619,7 @@
       "get": {
         "operationId": "resolveDirectory",
         "summary": "resolveDirectory",
-        "description": "Proposed contract only; this endpoint is not implemented.",
+        "description": "Proposed F2.4 contract; Gateway implements this route only with explicit MessagingApi configuration (disabled by default) and an explicit encryption-profile allowlist. See ../../README.md and ../security/messaging-http.md for current implementation status and remaining gates.",
         "x-required-scope": "directory.resolve",
         "x-authorization": "Active member allowed to resolve this address; public projection only; hidden and missing both 404.",
         "x-idempotency": "Safe query",
@@ -670,7 +670,7 @@
       "post": {
         "operationId": "submitMessage",
         "summary": "submitMessage",
-        "description": "Proposed contract only; this endpoint is not implemented.",
+        "description": "Proposed F2.4 contract; Gateway implements this route only with explicit MessagingApi configuration (disabled by default) and an explicit encryption-profile allowlist. See ../../README.md and ../security/messaging-http.md for current implementation status and remaining gates.",
         "x-required-scope": "message.send",
         "x-authorization": "Authenticated active sender device, own postman and send grant; recipient receive policy and expected key/device snapshot.",
         "x-idempotency": "Atomic sender/operation/key replay; client_message_id also unique per sender",
@@ -741,7 +741,7 @@
       "get": {
         "operationId": "getMessageStatus",
         "summary": "getMessageStatus",
-        "description": "Proposed contract only; this endpoint is not implemented.",
+        "description": "Proposed F2.4 contract; Gateway implements this route only with explicit MessagingApi configuration (disabled by default). See ../../README.md and ../security/messaging-http.md for current implementation status and remaining gates.",
         "x-required-scope": "message.status",
         "x-authorization": "Authenticated sender envelope view only; missing and foreign IDs both 404.",
         "x-idempotency": "Safe query",

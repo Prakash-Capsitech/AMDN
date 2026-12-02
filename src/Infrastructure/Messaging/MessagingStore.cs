@@ -18,10 +18,44 @@ public sealed record MessageStatusOutcome(int StatusCode, MessageStatusProjectio
 
 public sealed record DirectoryResolutionOutcome(int StatusCode, DirectoryEntryProjection? Entry = null);
 
-// Internal messaging persistence bridge over the execute-only amdn_messaging_app pool.
-// Not registered with Gateway HTTP routes in F2.3; F2.4 adds audited HTTP admission.
+// Messaging persistence bridge over the execute-only amdn_messaging_app pool.
+// Gateway maps HTTP routes over this store only when MessagingApi is explicitly enabled.
 public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
 {
+    public async Task<int> AuthorizeActionAsync(
+        ClaimsPrincipal caller,
+        Guid selectedTenant,
+        string action,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+
+        var subject = VerifiedExternalSubject.FromPrincipal(caller);
+        if (subject is null) return 401;
+        if (selectedTenant == Guid.Empty || action is not ("message.send" or "message.status" or "directory.resolve"))
+            return 400;
+
+        using var document = await ExecuteFunctionAsync(
+            "SELECT amdn_messaging.authorize_action(@tenant,@issuer,@subject,@action)::text",
+            command =>
+            {
+                command.Parameters.AddWithValue("tenant", selectedTenant);
+                command.Parameters.AddWithValue("issuer", subject.Issuer);
+                command.Parameters.AddWithValue("subject", subject.Subject);
+                command.Parameters.AddWithValue("action", action);
+            },
+            cancellationToken);
+
+        return document.RootElement.GetProperty("outcome").GetString() switch
+        {
+            "ok" => 200,
+            "invalid_request" => 400,
+            "forbidden" => 403,
+            "not_found" => 404,
+            _ => throw new InvalidOperationException("Unexpected messaging authorization outcome.")
+        };
+    }
+
     public async Task<MessageSubmissionOutcome> SubmitAsync(
         ClaimsPrincipal caller,
         Guid selectedTenant,

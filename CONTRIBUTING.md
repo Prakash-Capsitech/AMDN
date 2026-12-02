@@ -48,9 +48,12 @@ enabling EnrollmentApi; the guarded pool requires all five execute-only entries.
 Migration 008 adds the [messaging-key and address storage foundation](docs/security/messaging-key-persistence.md)
 with forced RLS, atomic device-revocation key cascade and no application write privileges.
 F2.2 adds pure-domain [envelope validation](docs/security/envelope-validation.md)
-tested under `make verify`, and migration 009 adds
-[encrypted message persistence and transactional outbox](docs/security/messaging-persistence.md)
-tested under `make harness-test`, with no HTTP messaging routes enabled.
+tested under `make verify`. Migration 009 adds
+[encrypted message persistence and transactional outbox](docs/security/messaging-persistence.md),
+and migration 010 adds the [opt-in messaging HTTP boundary](docs/security/messaging-http.md)
+and its preflight function; apply 010 before enabling MessagingApi (the guarded
+pool requires all four execute-only entries), tested across `make verify` and
+`make harness-test`.
 PDF exports are ignored; retain source documents and do not commit generated PDFs.
 
 The OIDC integration cases use loopback HTTP plus an ephemeral HTTPS issuer and

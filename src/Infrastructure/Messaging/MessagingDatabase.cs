@@ -53,9 +53,9 @@ public static class MessagingDatabase
                       AND has_schema_privilege(current_user,'amdn_messaging','USAGE')
                       AND NOT EXISTS(SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                         WHERE n.nspname IN ('amdn_identity','amdn_enrollment') AND has_function_privilege(current_user,p.oid,'EXECUTE'))
-                      AND (SELECT count(*) FILTER (WHERE has_function_privilege(current_user,p.oid,'EXECUTE'))=3
+                      AND (SELECT count(*) FILTER (WHERE has_function_privilege(current_user,p.oid,'EXECUTE'))=4
                         AND bool_and(
-                          CASE WHEN p.proname=ANY(ARRAY['submit_message','read_message_status','resolve_directory'])
+                          CASE WHEN p.proname=ANY(ARRAY['authorize_action','submit_message','read_message_status','resolve_directory'])
                             THEN p.prosecdef AND p.proowner='amdn_messaging_executor'::regrole AND has_function_privilege(current_user,p.oid,'EXECUTE')
                             ELSE NOT has_function_privilege(current_user,p.oid,'EXECUTE')
                           END)

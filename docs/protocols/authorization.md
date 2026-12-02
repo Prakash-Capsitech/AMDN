@@ -1,9 +1,9 @@
 # F0.4 authorization matrix
 
 Status: Proposed. Source: blueprint sections 4, 9 and 11; ADR 0008; threats
-T01–T04 and T10–T14. This is the proposed full contract. The
-[F1.3 implementation](../security/provisioning-owner-access.md) enforces the
-provisioning and owner-read subset; other operations remain unimplemented.
+T01–T04 and T10–T14. This is the proposed full contract. See the
+[repository README](../../README.md) for currently implemented opt-in surfaces;
+remaining operations are unimplemented.
 
 An allow decision requires verified identity, the required access-token scope,
 an active action/resource grant and satisfied constraints. Tenant operations
