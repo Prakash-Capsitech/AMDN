@@ -120,10 +120,9 @@ No crypto pin changes.
 No architecture approval, production encryption selection or F0 completion is
 recorded by these artifacts. [N01/N02](../security/agent-safety.md#pending-native-checks)
 remain pending. The [F0.5 harness](../../tests/Harness/README.md#evidence-and-scope)
-records fixture evidence and the remaining production integration requirements;
-F1.3 additionally validates the implemented provisioning/owner-read subset against
-actual application hosts, while the remaining contracts and acceptance gates stay
-pending.
+records fixture evidence, implemented opt-in API host coverage (see
+[README.md](../../README.md)) and the remaining production integration
+requirements; unimplemented contracts and acceptance gates stay pending.
 
 References: [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html),
 [JSON Schema 2020-12](https://json-schema.org/draft/2020-12),

@@ -4,12 +4,13 @@ F2.3 adds embedded migration `009_messaging_persistence.sql`, dedicated messagin
 roles in [roles.sql](../../src/Infrastructure/Identity/Migrations/roles.sql), a
 guarded execute-only database pool in
 [MessagingDatabase.cs](../../src/Infrastructure/Messaging/MessagingDatabase.cs),
-an internal persistence bridge in
+the persistence bridge in
 [MessagingStore.cs](../../src/Infrastructure/Messaging/MessagingStore.cs) and
 the `DirectoryEntryProjection` model in
 [EnvelopeModels.cs](../../src/Messaging/Envelopes/EnvelopeModels.cs).
-No Gateway HTTP route (`POST /v1/messages`, `GET /v1/messages/{envelopeId}`,
-`GET /v1/directory`) or worker delivery handler (`src/Workers`) is enabled here.
+See [F2.4 opt-in messaging HTTP](messaging-http.md) for the default-disabled
+Gateway routes layered over this store; worker delivery handlers (`src/Workers`)
+remain pending.
 
 ## Schema, atomic outbox and retention triggers
 
@@ -60,11 +61,13 @@ ownership:
 - **`amdn_messaging_app`** (execute-only application role): has `USAGE` on
   `amdn_messaging` only (no `USAGE` on `amdn_identity` or `amdn_enrollment`),
   no table/column privileges in any schema, no `CREATE` privileges, and
-  `EXECUTE` exclusively on three `SECURITY DEFINER` entry functions owned by
-  `amdn_messaging_executor`:
+  `EXECUTE` exclusively on four `SECURITY DEFINER` entry functions owned by
+  `amdn_messaging_executor` (three from migration 009 plus the transport
+  preflight from [migration 010](messaging-http.md)):
   1. `amdn_messaging.submit_message(...)`
   2. `amdn_messaging.read_message_status(...)`
   3. `amdn_messaging.resolve_directory(...)`
+  4. `amdn_messaging.authorize_action(...)` ([F2.4](messaging-http.md))
 - **`amdn_messaging_executor`** (non-owner, non-`BYPASSRLS` definer role): runs
   under forced RLS (`executor_scope` on `amdn_messaging.*`) with no direct
   table or column privileges on `amdn_identity.*`. It calls the narrow
@@ -97,10 +100,11 @@ sync connection opens. Before applying migration 009 via
 provision a distinct non-privileged login inheriting only `amdn_messaging_app`
 (`WITH INHERIT TRUE, SET FALSE`).
 
-## Internal store bridge
+## Store bridge
 
-[MessagingStore.cs](../../src/Infrastructure/Messaging/MessagingStore.cs) is an
-internal bridge over `MessagingDatabase.Pool` (not registered on Gateway):
+[MessagingStore.cs](../../src/Infrastructure/Messaging/MessagingStore.cs)
+bridges `MessagingDatabase.Pool` (Gateway maps HTTP routes over it only when
+`MessagingApi` is explicitly enabled; see [F2.4](messaging-http.md)):
 
 - Validates `VerifiedExternalSubject`, tenant/envelope UUIDs, idempotency keys
   (16–128 visible ASCII bytes), normalized addresses and F2.2

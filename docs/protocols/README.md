@@ -2,8 +2,9 @@
 
 Status: Proposed review package. The blueprint operations, staged device commands, identity/data
 constraints and delivery graph are drafted; no wire contract is frozen, ADR is
-accepted, or messaging endpoint implemented. F0.3 E01–E06 and F0.4 A01–A07 remain
-open. Native agent checks N01/N02 remain pending.
+accepted, or production crypto profile approved. See the
+[repository README](../../README.md) for currently implemented opt-in endpoints.
+F0.3 E01–E06 and F0.4 A01–A07 remain open. Native agent checks N01/N02 remain pending.
 
 | Artifact | Review responsibility |
 | --- | --- |
@@ -26,7 +27,8 @@ fixtures and transition graph checks run under `make verify` as well. These chec
 cannot establish authorization, RLS, database durability, broker delivery or device
 storage. See the [F0.5 harness](../../tests/Harness/README.md) for separate
 real-service fixture evidence and pending production integration.
-`/v1/messages` continues to return 404 in the current scaffold.
+`/v1/messages` returns 404 unless `MessagingApi` is explicitly enabled (see
+[opt-in messaging HTTP](../security/messaging-http.md)).
 
 The original [blueprint](../../AMDN_Foundation_Phase_Implementation_Plan.docx)
 sections 4–11 and 17–20 are the source. See [traceability](../plan/source-map.md),

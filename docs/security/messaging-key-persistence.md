@@ -84,9 +84,9 @@ resolves current membership through `resolve_membership`, applies
 transaction-local context and reads only the verified owner's records on the
 guarded runtime pool. `ReadActiveKeyAsync` additionally joins
 `amdn_identity.devices` on `status = 'credential_active'` as defense in depth.
-The store is not registered with Gateway; future key-binding, directory and
-messaging routes require separate authorization policies, grants and
-explicit opt-in profile allowlists.
+The store is not registered with Gateway; key-binding ceremonies remain pending,
+while [F2.4](messaging-http.md) enforces separate authorization policies, grants
+and an explicit opt-in profile allowlist for directory and messaging routes.
 
 ## Evidence and remaining work
 
@@ -109,9 +109,11 @@ explicit opt-in profile allowlists.
 See [F2.2 envelope validation](envelope-validation.md) for the pure-domain
 parser and fail-closed profile allowlist policy,
 [F2.3 encrypted message persistence and transactional outbox](messaging-persistence.md)
-for migration 009 and the internal messaging store, and the
+for migration 009 and the messaging store,
+[F2.4 opt-in messaging HTTP](messaging-http.md) for the default-disabled Gateway
+routes and migration 010 preflight, and the
 [F2 plan](../plan/f2.md) for remaining F2 slices. Key-binding proof ceremonies,
-worker outbox relay/delivery, HTTP messaging/directory routes, client `ts-mls`
+worker outbox relay/delivery, client `ts-mls`
 integration, independent peer verification UI, Proposed [ADRs](../adr/README.md),
 E01–E06, A01–A07, [P01–P03](../../tests/Harness/README.md#evidence-and-scope)
 and [native checks N01/N02](agent-safety.md#pending-native-checks) remain open.

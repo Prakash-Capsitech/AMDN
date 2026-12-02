@@ -44,9 +44,9 @@ make security-tools security
 ```
 
 `make verify` additionally checks 404 responses for unimplemented Gateway routes
-(`/v1/messages`, `/v1/inbox`, `/v1/directory`, `/v1/postman/policy`,
-`/v1/postman/audit`) and for the implemented `/v1/postman` route while
-`IdentityApi` is disabled by default.
+(`/v1/inbox`, `/v1/directory`, `/v1/postman/policy`, `/v1/postman/audit`) and
+for the implemented `/v1/postman` and `/v1/messages` routes while `IdentityApi`
+and `MessagingApi` are disabled by default.
 
 ## Remaining boundaries and pending gates
 
