@@ -90,6 +90,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "seal_first",
             name = "alice",
+            expectedRecipientAddress = bobAddress,
             recipientEntry = bobDirEntry,
             conversationId = conv1,
             clientMessageId = Guid.NewGuid().ToString("D"),
@@ -128,6 +129,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "seal_first",
             name = "alice",
+            expectedRecipientAddress = bobAddress,
             recipientEntry = substitutedDir,
             conversationId = conv1,
             clientMessageId = Guid.NewGuid().ToString("D"),
@@ -145,6 +147,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "seal_first",
             name = "alice",
+            expectedRecipientAddress = bobAddress,
             recipientEntry = bobDirEntry,
             conversationId = conv1,
             clientMessageId = msg1Id,
@@ -170,6 +173,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "open",
             name = "bob",
+            expectedSenderAddress = aliceAddress,
             senderEntry = aliceDirEntry,
             conversationId = conv1,
             clientMessageId = msg1Id,
@@ -185,6 +189,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "open",
             name = "bob",
+            expectedSenderAddress = aliceAddress,
             senderEntry = aliceDirEntry,
             conversationId = conv1,
             clientMessageId = msg1Id,
@@ -201,6 +206,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "seal_followup",
             name = "alice",
+            expectedRecipientAddress = bobAddress,
             recipientEntry = bobDirEntry,
             conversationId = conv1,
             clientMessageId = msg2Id,
@@ -215,6 +221,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "open",
             name = "bob",
+            expectedSenderAddress = aliceAddress,
             senderEntry = aliceDirEntry,
             conversationId = conv1,
             clientMessageId = msg2Id,
@@ -246,6 +253,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "seal_followup",
             name = "alice",
+            expectedRecipientAddress = bobAddress,
             recipientEntry = bobDirEntry,
             conversationId = conv1,
             clientMessageId = Guid.NewGuid().ToString("D"),
@@ -272,6 +280,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "seal_first",
             name = "alice",
+            expectedRecipientAddress = bobAddress,
             recipientEntry = bob2DirEntry,
             conversationId = conv2,
             clientMessageId = Guid.NewGuid().ToString("D"),
@@ -289,6 +298,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "seal_followup",
             name = "alice",
+            expectedRecipientAddress = bobAddress,
             recipientEntry = bob2DirEntry,
             conversationId = conv1,
             clientMessageId = Guid.NewGuid().ToString("D"),
@@ -305,6 +315,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "seal_first",
             name = "alice",
+            expectedRecipientAddress = bobAddress,
             recipientEntry = bob2DirEntry,
             conversationId = conv2,
             clientMessageId = msg3Id,
@@ -322,6 +333,7 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             op = "open",
             name = "bob2",
+            expectedSenderAddress = aliceAddress,
             senderEntry = aliceDirEntry,
             conversationId = conv2,
             clientMessageId = msg3Id,
@@ -590,20 +602,49 @@ public sealed class F2ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         return await command.ExecuteScalarAsync();
     }
 
-    private sealed class LogCaptureProvider : ILoggerProvider
+    private sealed class LogCaptureProvider : ILoggerProvider, ISupportExternalScope
     {
         private readonly ConcurrentQueue<string> _messages = new();
-        public ILogger CreateLogger(string categoryName) => new CaptureLogger(_messages);
+        private volatile IExternalScopeProvider _scopes = new LoggerExternalScopeProvider();
+
+        public ILogger CreateLogger(string categoryName) => new CaptureLogger(_messages, () => _scopes);
+        public void SetScopeProvider(IExternalScopeProvider scopeProvider) => _scopes = scopeProvider;
         public string[] Snapshot() => _messages.ToArray();
         public void Dispose() { }
 
-        private sealed class CaptureLogger(ConcurrentQueue<string> messages) : ILogger
+        private sealed class CaptureLogger(ConcurrentQueue<string> messages, Func<IExternalScopeProvider> getScopes) : ILogger
         {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => getScopes().Push(state);
             public bool IsEnabled(LogLevel logLevel) => true;
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
-                messages.Enqueue(formatter(state, exception));
+                var builder = new StringBuilder(formatter(state, exception));
+                getScopes().ForEachScope((scope, sb) =>
+                {
+                    if (scope is IEnumerable<KeyValuePair<string, object?>> pairs)
+                    {
+                        foreach (var pair in pairs)
+                        {
+                            sb.Append(" | ").Append(pair.Key).Append('=').Append(pair.Value);
+                        }
+                    }
+                    else if (scope is System.Collections.IDictionary dict)
+                    {
+                        foreach (System.Collections.DictionaryEntry entry in dict)
+                        {
+                            sb.Append(" | ").Append(entry.Key).Append('=').Append(entry.Value);
+                        }
+                    }
+                    else if (scope is not null)
+                    {
+                        sb.Append(" | scope=").Append(scope);
+                    }
+                }, builder);
+                if (exception is not null)
+                {
+                    builder.Append(" | exception=").Append(exception);
+                }
+                messages.Enqueue(builder.ToString());
             }
         }
     }

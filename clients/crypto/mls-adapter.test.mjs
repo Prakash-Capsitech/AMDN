@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import {
   CANDIDATE_PROFILE,
@@ -58,26 +59,64 @@ async function createPair() {
 
 test('candidate adapter reports productionApproved false and matches domain-separated fingerprint', async () => {
   assert.equal(PRODUCTION_APPROVED, false);
-  const { alice } = await createPair();
-  const recomputed = await computeKeyFingerprint({
-    tenantId: alice.tenantId,
-    userId: alice.userId,
-    deviceId: alice.deviceId,
+  const katPublicKey = Uint8Array.from({ length: 32 }, (_, i) => i);
+  const katFingerprint = await computeKeyFingerprint({
+    tenantId: '10000000-0000-4000-8000-000000000001',
+    userId: '10000000-0000-4000-8000-000000000011',
+    deviceId: '10000000-0000-4000-8000-000000000031',
     profile: CANDIDATE_PROFILE,
-    publicKeyBytes: alice.publicKeyPackageBytes,
+    publicKeyBytes: katPublicKey,
   });
-  assert.equal(alice.fingerprintHex, recomputed);
+  assert.equal(katFingerprint, 'c60d6bdd7fdba0bb6a930b6e06d6edc4869961a1b3907b8571f79a9133dd86de');
+
+  const swappedTenantUser = await computeKeyFingerprint({
+    tenantId: '10000000-0000-4000-8000-000000000011',
+    userId: '10000000-0000-4000-8000-000000000001',
+    deviceId: '10000000-0000-4000-8000-000000000031',
+    profile: CANDIDATE_PROFILE,
+    publicKeyBytes: katPublicKey,
+  });
+  assert.notEqual(swappedTenantUser, katFingerprint);
+
+  const mutatedKey = new Uint8Array(katPublicKey);
+  mutatedKey[0] ^= 0x01;
+  const mutatedKeyFingerprint = await computeKeyFingerprint({
+    tenantId: '10000000-0000-4000-8000-000000000001',
+    userId: '10000000-0000-4000-8000-000000000011',
+    deviceId: '10000000-0000-4000-8000-000000000031',
+    profile: CANDIDATE_PROFILE,
+    publicKeyBytes: mutatedKey,
+  });
+  assert.notEqual(mutatedKeyFingerprint, katFingerprint);
+
+  await assert.rejects(() =>
+    computeKeyFingerprint({
+      tenantId: '10000000-0000-4000-8000-000000000001',
+      userId: '10000000-0000-4000-8000-000000000011',
+      deviceId: '10000000-0000-4000-8000-000000000031',
+      profile: 'amdn-mls-candidate/2',
+      publicKeyBytes: katPublicKey,
+    }),
+  );
+
+  const { alice } = await createPair();
+  const independentAliceFp = createHash('sha256')
+    .update(`amdn-key-v1|${alice.tenantId}|${alice.userId}|${alice.deviceId}|${CANDIDATE_PROFILE}|`, 'utf8')
+    .update(alice.publicKeyPackageBytes)
+    .digest('hex');
+  assert.equal(alice.fingerprintHex, independentAliceFp);
   assert.match(alice.fingerprintHex, /^[0-9a-f]{64}$/);
   assert.ok(alice.publicKeyPackageBytes.length >= 32 && alice.publicKeyPackageBytes.length <= 4096);
 });
 
 test('first-contact send fails closed until peer fingerprint is verified out of band', async () => {
-  const { alice, bobEntry } = await createPair();
+  const { alice, bob, bobEntry } = await createPair();
   const aliceTrust = new PeerTrustStore();
 
   await assert.rejects(
     () =>
       alice.sealFirstMessage({
+        expectedRecipientAddress: bob.address,
         recipientEntry: bobEntry,
         trustStore: aliceTrust,
         conversationId: crypto.randomUUID(),
@@ -102,6 +141,7 @@ test('verified two-tenant exchange seals without plaintext leakage and supports 
   const msg1Id = crypto.randomUUID();
 
   const envelope1 = await alice.sealFirstMessage({
+    expectedRecipientAddress: bob.address,
     recipientEntry: bobEntry,
     trustStore: aliceTrust,
     conversationId,
@@ -119,6 +159,7 @@ test('verified two-tenant exchange seals without plaintext leakage and supports 
   assert.ok(!Buffer.from(sealed1).includes(Buffer.from(canary1, 'utf8')), 'plaintext canary must not appear in ciphertext');
 
   const opened1 = await bob.openSealedBundle({
+    expectedSenderAddress: alice.address,
     senderEntry: aliceEntry,
     trustStore: bobTrust,
     conversationId,
@@ -133,6 +174,7 @@ test('verified two-tenant exchange seals without plaintext leakage and supports 
   const canary2 = `CANARY-FOLLOWUP-${crypto.randomUUID()}`;
   const msg2Id = crypto.randomUUID();
   const envelope2 = await alice.sealFollowUpMessage({
+    expectedRecipientAddress: bob.address,
     recipientEntry: bobEntry,
     trustStore: aliceTrust,
     conversationId,
@@ -143,6 +185,7 @@ test('verified two-tenant exchange seals without plaintext leakage and supports 
   });
   assert.ok(!JSON.stringify(envelope2).includes(canary2));
   const opened2 = await bob.openSealedBundle({
+    expectedSenderAddress: alice.address,
     senderEntry: aliceEntry,
     trustStore: bobTrust,
     conversationId,
@@ -156,6 +199,7 @@ test('verified two-tenant exchange seals without plaintext leakage and supports 
   const replyCanary = `CANARY-REPLY-${crypto.randomUUID()}`;
   const replyId = crypto.randomUUID();
   const replyEnvelope = await bob.sealFollowUpMessage({
+    expectedRecipientAddress: alice.address,
     recipientEntry: aliceEntry,
     trustStore: bobTrust,
     conversationId,
@@ -165,6 +209,7 @@ test('verified two-tenant exchange seals without plaintext leakage and supports 
     expiresAt: EXPIRES,
   });
   const openedReply = await alice.openSealedBundle({
+    expectedSenderAddress: bob.address,
     senderEntry: bobEntry,
     trustStore: aliceTrust,
     conversationId,
@@ -195,6 +240,7 @@ test('provider key substitution and device replacement fail closed until explici
   await assert.rejects(
     () =>
       alice.sealFirstMessage({
+        expectedRecipientAddress: bob.address,
         recipientEntry: replacedEntry,
         trustStore: aliceTrust,
         conversationId: crypto.randomUUID(),
@@ -209,6 +255,7 @@ test('provider key substitution and device replacement fail closed until explici
   // Even an established conversation refuses to reuse old session after key change + re-pin.
   const convId = crypto.randomUUID();
   await alice.sealFirstMessage({
+    expectedRecipientAddress: bob.address,
     recipientEntry: bobEntry,
     trustStore: aliceTrust,
     conversationId: convId,
@@ -221,6 +268,7 @@ test('provider key substitution and device replacement fail closed until explici
   await assert.rejects(
     () =>
       alice.sealFollowUpMessage({
+        expectedRecipientAddress: bob.address,
         recipientEntry: replacedEntry,
         trustStore: aliceTrust,
         conversationId: convId,
@@ -236,6 +284,7 @@ test('provider key substitution and device replacement fail closed until explici
   const freshConvId = crypto.randomUUID();
   const freshMsgId = crypto.randomUUID();
   const envelope = await alice.sealFirstMessage({
+    expectedRecipientAddress: bob.address,
     recipientEntry: replacedEntry,
     trustStore: aliceTrust,
     conversationId: freshConvId,
@@ -247,6 +296,7 @@ test('provider key substitution and device replacement fail closed until explici
   const bobTrust = new PeerTrustStore();
   bobTrust.trustOutOfBand(alice.address, alice.fingerprintHex);
   const decrypted = await bobReplacement.openSealedBundle({
+    expectedSenderAddress: alice.address,
     senderEntry: makeDirectoryEntry(alice, '10000000-0000-4000-8000-000000000041'),
     trustStore: bobTrust,
     conversationId: freshConvId,
@@ -258,6 +308,305 @@ test('provider key substitution and device replacement fail closed until explici
   assert.equal(decrypted, 'Verified post-replacement message');
 });
 
+test('cross-contact directory substitution fails closed across seal and open paths', async () => {
+  const { alice, bob, bobKeyId, aliceEntry, bobEntry } = await createPair();
+  const charlie = await MlsCandidateClient.create({
+    tenantId: '30000000-0000-4000-8000-000000000003',
+    userId: '30000000-0000-4000-8000-000000000013',
+    postmanId: '30000000-0000-4000-8000-000000000023',
+    deviceId: '30000000-0000-4000-8000-000000000033',
+    address: 'charlie@tenant-c.example',
+  });
+  const charlieEntry = makeDirectoryEntry(charlie, '30000000-0000-4000-8000-000000000043');
+
+  const aliceTrust = new PeerTrustStore();
+  aliceTrust.trustOutOfBand(bob.address, bob.fingerprintHex);
+  aliceTrust.trustOutOfBand(charlie.address, charlie.fingerprintHex);
+
+  const bobTrust = new PeerTrustStore();
+  bobTrust.trustOutOfBand(alice.address, alice.fingerprintHex);
+  bobTrust.trustOutOfBand(charlie.address, charlie.fingerprintHex);
+
+  const charlieTrust = new PeerTrustStore();
+  charlieTrust.trustOutOfBand(bob.address, bob.fingerprintHex);
+
+  await assert.rejects(
+    () =>
+      alice.sealFirstMessage({
+        expectedRecipientAddress: bob.address,
+        recipientEntry: charlieEntry,
+        trustStore: aliceTrust,
+        conversationId: crypto.randomUUID(),
+        clientMessageId: crypto.randomUUID(),
+        plaintext: 'Intended for Bob, must not seal to Charlie',
+        createdAt: CREATED,
+        expiresAt: EXPIRES,
+      }),
+    PeerIdentityChangedError,
+  );
+
+  const convId = crypto.randomUUID();
+  const msg1Id = crypto.randomUUID();
+  const initialEnv = await alice.sealFirstMessage({
+    expectedRecipientAddress: bob.address,
+    recipientEntry: bobEntry,
+    trustStore: aliceTrust,
+    conversationId: convId,
+    clientMessageId: msg1Id,
+    plaintext: 'Hello Bob',
+    createdAt: CREATED,
+    expiresAt: EXPIRES,
+  });
+  const opened1 = await bob.openSealedBundle({
+    expectedSenderAddress: alice.address,
+    senderEntry: aliceEntry,
+    trustStore: bobTrust,
+    conversationId: convId,
+    clientMessageId: msg1Id,
+    expiresAt: EXPIRES,
+    recipientKeyId: bobKeyId,
+    sealedBytes: decodeBase64Url(initialEnv.payload.ciphertext),
+  });
+  assert.equal(opened1, 'Hello Bob');
+
+  await assert.rejects(
+    () =>
+      alice.sealFollowUpMessage({
+        expectedRecipientAddress: bob.address,
+        recipientEntry: charlieEntry,
+        trustStore: aliceTrust,
+        conversationId: convId,
+        clientMessageId: crypto.randomUUID(),
+        plaintext: 'Follow-up must not substitute Charlie',
+        createdAt: CREATED,
+        expiresAt: EXPIRES,
+      }),
+    PeerIdentityChangedError,
+  );
+
+  await assert.rejects(
+    () =>
+      alice.sealFollowUpMessage({
+        expectedRecipientAddress: charlie.address,
+        recipientEntry: charlieEntry,
+        trustStore: aliceTrust,
+        conversationId: convId,
+        clientMessageId: crypto.randomUUID(),
+        plaintext: 'Follow-up must stay pinned to Bob',
+        createdAt: CREATED,
+        expiresAt: EXPIRES,
+      }),
+    PeerIdentityChangedError,
+  );
+
+  const charlieConvId = crypto.randomUUID();
+  const charlieMsgId = crypto.randomUUID();
+  const charlieEnv = await charlie.sealFirstMessage({
+    expectedRecipientAddress: bob.address,
+    recipientEntry: bobEntry,
+    trustStore: charlieTrust,
+    conversationId: charlieConvId,
+    clientMessageId: charlieMsgId,
+    plaintext: 'Message from Charlie',
+    createdAt: CREATED,
+    expiresAt: EXPIRES,
+  });
+  await assert.rejects(
+    () =>
+      bob.openSealedBundle({
+        expectedSenderAddress: alice.address,
+        senderEntry: charlieEntry,
+        trustStore: bobTrust,
+        conversationId: charlieConvId,
+        clientMessageId: charlieMsgId,
+        expiresAt: EXPIRES,
+        recipientKeyId: bobKeyId,
+        sealedBytes: decodeBase64Url(charlieEnv.payload.ciphertext),
+      }),
+    PeerIdentityChangedError,
+  );
+
+  const followUpId = crypto.randomUUID();
+  const followUpEnv = await alice.sealFollowUpMessage({
+    expectedRecipientAddress: bob.address,
+    recipientEntry: bobEntry,
+    trustStore: aliceTrust,
+    conversationId: convId,
+    clientMessageId: followUpId,
+    plaintext: 'Follow-up from Alice',
+    createdAt: CREATED,
+    expiresAt: EXPIRES,
+  });
+  await assert.rejects(
+    () =>
+      bob.openSealedBundle({
+        expectedSenderAddress: charlie.address,
+        senderEntry: charlieEntry,
+        trustStore: bobTrust,
+        conversationId: convId,
+        clientMessageId: followUpId,
+        expiresAt: EXPIRES,
+        recipientKeyId: bobKeyId,
+        sealedBytes: decodeBase64Url(followUpEnv.payload.ciphertext),
+      }),
+    PeerIdentityChangedError,
+  );
+});
+
+test('concurrent MLS operations on the same conversation fail closed without state reuse', async () => {
+  const { alice, bob, bobKeyId, aliceEntry, bobEntry } = await createPair();
+  const aliceTrust = new PeerTrustStore();
+  const bobTrust = new PeerTrustStore();
+  aliceTrust.trustOutOfBand(bob.address, bob.fingerprintHex);
+  bobTrust.trustOutOfBand(alice.address, alice.fingerprintHex);
+
+  const convId = crypto.randomUUID();
+  const firstId1 = crypto.randomUUID();
+  const firstId2 = crypto.randomUUID();
+  const firstResults = await Promise.allSettled([
+    alice.sealFirstMessage({
+      expectedRecipientAddress: bob.address,
+      recipientEntry: bobEntry,
+      trustStore: aliceTrust,
+      conversationId: convId,
+      clientMessageId: firstId1,
+      plaintext: 'First attempt 1',
+      createdAt: CREATED,
+      expiresAt: EXPIRES,
+    }),
+    alice.sealFirstMessage({
+      expectedRecipientAddress: bob.address,
+      recipientEntry: bobEntry,
+      trustStore: aliceTrust,
+      conversationId: convId,
+      clientMessageId: firstId2,
+      plaintext: 'First attempt 2',
+      createdAt: CREATED,
+      expiresAt: EXPIRES,
+    }),
+  ]);
+  assert.equal(firstResults[0].status, 'fulfilled');
+  assert.equal(firstResults[1].status, 'rejected');
+  assert.match(firstResults[1].reason.message, /Concurrent MLS operation/);
+
+  const openedFirst = await bob.openSealedBundle({
+    expectedSenderAddress: alice.address,
+    senderEntry: aliceEntry,
+    trustStore: bobTrust,
+    conversationId: convId,
+    clientMessageId: firstId1,
+    expiresAt: EXPIRES,
+    recipientKeyId: bobKeyId,
+    sealedBytes: decodeBase64Url(firstResults[0].value.payload.ciphertext),
+  });
+  assert.equal(openedFirst, 'First attempt 1');
+
+  const followId1 = crypto.randomUUID();
+  const followId2 = crypto.randomUUID();
+  const followResults = await Promise.allSettled([
+    alice.sealFollowUpMessage({
+      expectedRecipientAddress: bob.address,
+      recipientEntry: bobEntry,
+      trustStore: aliceTrust,
+      conversationId: convId,
+      clientMessageId: followId1,
+      plaintext: 'Follow-up 1',
+      createdAt: CREATED,
+      expiresAt: EXPIRES,
+    }),
+    alice.sealFollowUpMessage({
+      expectedRecipientAddress: bob.address,
+      recipientEntry: bobEntry,
+      trustStore: aliceTrust,
+      conversationId: convId,
+      clientMessageId: followId2,
+      plaintext: 'Follow-up 2',
+      createdAt: CREATED,
+      expiresAt: EXPIRES,
+    }),
+  ]);
+  assert.equal(followResults[0].status, 'fulfilled');
+  assert.equal(followResults[1].status, 'rejected');
+  assert.match(followResults[1].reason.message, /Concurrent MLS operation/);
+
+  const followId3 = crypto.randomUUID();
+  const follow3Env = await alice.sealFollowUpMessage({
+    expectedRecipientAddress: bob.address,
+    recipientEntry: bobEntry,
+    trustStore: aliceTrust,
+    conversationId: convId,
+    clientMessageId: followId3,
+    plaintext: 'Follow-up 3',
+    createdAt: CREATED,
+    expiresAt: EXPIRES,
+  });
+
+  const openResults = await Promise.allSettled([
+    bob.openSealedBundle({
+      expectedSenderAddress: alice.address,
+      senderEntry: aliceEntry,
+      trustStore: bobTrust,
+      conversationId: convId,
+      clientMessageId: followId1,
+      expiresAt: EXPIRES,
+      recipientKeyId: bobKeyId,
+      sealedBytes: decodeBase64Url(followResults[0].value.payload.ciphertext),
+    }),
+    bob.openSealedBundle({
+      expectedSenderAddress: alice.address,
+      senderEntry: aliceEntry,
+      trustStore: bobTrust,
+      conversationId: convId,
+      clientMessageId: followId3,
+      expiresAt: EXPIRES,
+      recipientKeyId: bobKeyId,
+      sealedBytes: decodeBase64Url(follow3Env.payload.ciphertext),
+    }),
+  ]);
+  assert.equal(openResults[0].status, 'fulfilled');
+  assert.equal(openResults[0].value, 'Follow-up 1');
+  assert.equal(openResults[1].status, 'rejected');
+  assert.match(openResults[1].reason.message, /Concurrent MLS operation/);
+
+  const mixedResults = await Promise.allSettled([
+    bob.sealFollowUpMessage({
+      expectedRecipientAddress: alice.address,
+      recipientEntry: aliceEntry,
+      trustStore: bobTrust,
+      conversationId: convId,
+      clientMessageId: crypto.randomUUID(),
+      plaintext: 'Bob reply',
+      createdAt: CREATED,
+      expiresAt: EXPIRES,
+    }),
+    bob.openSealedBundle({
+      expectedSenderAddress: alice.address,
+      senderEntry: aliceEntry,
+      trustStore: bobTrust,
+      conversationId: convId,
+      clientMessageId: followId3,
+      expiresAt: EXPIRES,
+      recipientKeyId: bobKeyId,
+      sealedBytes: decodeBase64Url(follow3Env.payload.ciphertext),
+    }),
+  ]);
+  assert.equal(mixedResults[0].status, 'fulfilled');
+  assert.equal(mixedResults[1].status, 'rejected');
+  assert.match(mixedResults[1].reason.message, /Concurrent MLS operation/);
+
+  const openedFollow3 = await bob.openSealedBundle({
+    expectedSenderAddress: alice.address,
+    senderEntry: aliceEntry,
+    trustStore: bobTrust,
+    conversationId: convId,
+    clientMessageId: followId3,
+    expiresAt: EXPIRES,
+    recipientKeyId: bobKeyId,
+    sealedBytes: decodeBase64Url(follow3Env.payload.ciphertext),
+  });
+  assert.equal(openedFollow3, 'Follow-up 3');
+});
+
 test('ciphertext tampering, AAD metadata mismatch, and unverified receiver sender fail closed', async () => {
   const { alice, bob, bobKeyId, aliceEntry, bobEntry } = await createPair();
   const aliceTrust = new PeerTrustStore();
@@ -266,6 +615,7 @@ test('ciphertext tampering, AAD metadata mismatch, and unverified receiver sende
   const conversationId = crypto.randomUUID();
   const clientMessageId = crypto.randomUUID();
   const envelope = await alice.sealFirstMessage({
+    expectedRecipientAddress: bob.address,
     recipientEntry: bobEntry,
     trustStore: aliceTrust,
     conversationId,
@@ -280,6 +630,7 @@ test('ciphertext tampering, AAD metadata mismatch, and unverified receiver sende
   await assert.rejects(
     () =>
       bob.openSealedBundle({
+        expectedSenderAddress: alice.address,
         senderEntry: aliceEntry,
         trustStore: new PeerTrustStore(),
         conversationId,
@@ -297,6 +648,7 @@ test('ciphertext tampering, AAD metadata mismatch, and unverified receiver sende
   // Tampered metadata (clientMessageId or expiresAt) fails AAD check.
   await assert.rejects(() =>
     bob.openSealedBundle({
+      expectedSenderAddress: alice.address,
       senderEntry: aliceEntry,
       trustStore: bobTrust,
       conversationId,
@@ -312,6 +664,7 @@ test('ciphertext tampering, AAD metadata mismatch, and unverified receiver sende
   tampered[tampered.length - 1] ^= 0xff;
   await assert.rejects(() =>
     bob.openSealedBundle({
+      expectedSenderAddress: alice.address,
       senderEntry: aliceEntry,
       trustStore: bobTrust,
       conversationId,
@@ -322,8 +675,12 @@ test('ciphertext tampering, AAD metadata mismatch, and unverified receiver sende
     }),
   );
 
-  // Non-canonical base64url is rejected.
+  // Non-canonical base64url is rejected; canonical RFC 4648 URL-safe bytes match.
   assert.throws(() => decodeBase64Url('AA=='));
   assert.throws(() => decodeBase64Url('AB')); // non-zero trailing bits
-  assert.equal(encodeBase64Url(decodeBase64Url('AAEC')), 'AAEC');
+  assert.throws(() => decodeBase64Url('+/8'));
+  assert.deepEqual(decodeBase64Url('AAEC'), new Uint8Array([0, 1, 2]));
+  assert.equal(encodeBase64Url(new Uint8Array([0, 1, 2])), 'AAEC');
+  assert.equal(encodeBase64Url(new Uint8Array([0xfb, 0xff])), '-_8');
+  assert.deepEqual(decodeBase64Url('-_8'), new Uint8Array([0xfb, 0xff]));
 });

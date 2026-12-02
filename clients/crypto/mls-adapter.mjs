@@ -227,23 +227,21 @@ export class PeerTrustStore {
     this.#pins.set(normalized, fingerprintHex);
   }
 
-  revoke(address) {
-    this.#pins.delete(requireNormalizedAddress(address));
-  }
-
-  getPin(address) {
-    return this.#pins.get(requireNormalizedAddress(address)) ?? null;
-  }
-
-  async verifyDirectoryEntry(entry) {
+  async verifyDirectoryEntry(entry, expectedAddress) {
+    const expected = requireNormalizedAddress(expectedAddress);
     const validated = await validateDirectoryEntry(entry);
-    const pinned = this.#pins.get(validated.address);
+    if (validated.address !== expected) {
+      throw new PeerIdentityChangedError(
+        `Directory entry address ${validated.address} does not match expected address ${expected}.`,
+      );
+    }
+    const pinned = this.#pins.get(expected);
     if (!pinned) {
-      throw new UnverifiedPeerError(`Address ${validated.address} has no out-of-band verified fingerprint.`);
+      throw new UnverifiedPeerError(`Address ${expected} has no out-of-band verified fingerprint.`);
     }
     if (pinned !== validated.fingerprintHex) {
       throw new PeerIdentityChangedError(
-        `Verified fingerprint mismatch for ${validated.address}; explicit out-of-band re-verification required.`,
+        `Verified fingerprint mismatch for ${expected}; explicit out-of-band re-verification required.`,
       );
     }
     return validated;
@@ -351,6 +349,7 @@ export class MlsCandidateClient {
   #publicKeyBytes;
   #fingerprintHex;
   #sessions = new Map();
+  #activeConversations = new Set();
 
   static async create({ tenantId, userId, postmanId, deviceId, address }) {
     const client = new MlsCandidateClient();
@@ -393,7 +392,20 @@ export class MlsCandidateClient {
     return new Uint8Array(this.#keys.publicPackage.leafNode.signaturePublicKey);
   }
 
+  async #exclusive(conversationId, operation) {
+    if (this.#activeConversations.has(conversationId)) {
+      throw new Error('Concurrent MLS operation on the same conversation.');
+    }
+    this.#activeConversations.add(conversationId);
+    try {
+      return await operation();
+    } finally {
+      this.#activeConversations.delete(conversationId);
+    }
+  }
+
   async sealFirstMessage({
+    expectedRecipientAddress,
     recipientEntry,
     trustStore,
     conversationId,
@@ -407,70 +419,72 @@ export class MlsCandidateClient {
     requireCanonicalUuid(clientMessageId, 'clientMessageId');
     requireUtcTimestamp(createdAt, 'createdAt');
     requireUtcTimestamp(expiresAt, 'expiresAt');
-    if (this.#sessions.has(conversationId)) {
-      throw new Error('Conversation already initialized; use sealFollowUpMessage or a new conversation.');
-    }
-    const plaintextBytes = this.#encodePlaintext(plaintext);
-    const peer = await trustStore.verifyDirectoryEntry(recipientEntry);
-    const impl = await suitePromise;
-    const config = buildMlsConfig([
-      [this.#credentialIdentity, this.#selfSignaturePublicKey()],
-      [peer.credentialIdentity, peer.signaturePublicKey],
-    ]);
-    const valid = await config.authService.validateCredential(peer.keyPackage.leafNode.credential, peer.signaturePublicKey);
-    if (!valid) throw new PeerIdentityChangedError();
+    return this.#exclusive(conversationId, async () => {
+      if (this.#sessions.has(conversationId)) {
+        throw new Error('Conversation already initialized; use sealFollowUpMessage or a new conversation.');
+      }
+      const plaintextBytes = this.#encodePlaintext(plaintext);
+      const peer = await trustStore.verifyDirectoryEntry(recipientEntry, expectedRecipientAddress);
+      const impl = await suitePromise;
+      const config = buildMlsConfig([
+        [this.#credentialIdentity, this.#selfSignaturePublicKey()],
+        [peer.credentialIdentity, peer.signaturePublicKey],
+      ]);
 
-    const initial = await createGroup(
-      encoder.encode(conversationId),
-      this.#keys.publicPackage,
-      this.#keys.privatePackage,
-      [],
-      impl,
-      config,
-    );
-    const commit = await createCommit(
-      { state: initial, cipherSuite: impl },
-      { extraProposals: [{ proposalType: 'add', add: { keyPackage: peer.keyPackage } }], ratchetTreeExtension: true },
-    );
-    commit.consumed.forEach(zeroOutUint8Array);
-    const welcomeBytes = encodeMlsWire('mls_welcome', { welcome: commit.welcome });
+      const initial = await createGroup(
+        encoder.encode(conversationId),
+        this.#keys.publicPackage,
+        this.#keys.privatePackage,
+        [],
+        impl,
+        config,
+      );
+      const commit = await createCommit(
+        { state: initial, cipherSuite: impl },
+        { extraProposals: [{ proposalType: 'add', add: { keyPackage: peer.keyPackage } }], ratchetTreeExtension: true },
+      );
+      commit.consumed.forEach(zeroOutUint8Array);
+      const welcomeBytes = encodeMlsWire('mls_welcome', { welcome: commit.welcome });
 
-    const aad = buildAad({
-      conversationId,
-      clientMessageId,
-      senderTenantId: this.#tenantId,
-      senderUserId: this.#userId,
-      senderDeviceId: this.#deviceId,
-      recipientTenantId: peer.tenantId,
-      recipientUserId: peer.userId,
-      recipientDeviceId: peer.deviceId,
-      recipientKeyId: peer.keyId,
-      expiresAt,
-    });
-    const app = await createApplicationMessage(commit.newState, plaintextBytes, impl, aad);
-    app.consumed.forEach(zeroOutUint8Array);
-    const appBytes = encodeMlsWire('mls_private_message', { privateMessage: app.privateMessage });
-    const sealedBytes = packInitialBundle(welcomeBytes, appBytes);
+      const aad = buildAad({
+        conversationId,
+        clientMessageId,
+        senderTenantId: this.#tenantId,
+        senderUserId: this.#userId,
+        senderDeviceId: this.#deviceId,
+        recipientTenantId: peer.tenantId,
+        recipientUserId: peer.userId,
+        recipientDeviceId: peer.deviceId,
+        recipientKeyId: peer.keyId,
+        expiresAt,
+      });
+      const app = await createApplicationMessage(commit.newState, plaintextBytes, impl, aad);
+      app.consumed.forEach(zeroOutUint8Array);
+      const appBytes = encodeMlsWire('mls_private_message', { privateMessage: app.privateMessage });
+      const sealedBytes = packInitialBundle(welcomeBytes, appBytes);
 
-    this.#sessions.set(conversationId, {
-      state: app.newState,
-      peerCredentialIdentity: peer.credentialIdentity,
-      peerDeviceId: peer.deviceId,
-      peerKeyId: peer.keyId,
-      peerFingerprintHex: peer.fingerprintHex,
-    });
+      this.#sessions.set(conversationId, {
+        state: app.newState,
+        peerAddress: peer.address,
+        peerCredentialIdentity: peer.credentialIdentity,
+        peerDeviceId: peer.deviceId,
+        peerKeyId: peer.keyId,
+        peerFingerprintHex: peer.fingerprintHex,
+      });
 
-    return this.#buildSubmitEnvelope({
-      clientMessageId,
-      conversationId,
-      peer,
-      createdAt,
-      expiresAt,
-      sealedBytes,
+      return this.#buildSubmitEnvelope({
+        clientMessageId,
+        conversationId,
+        peer,
+        createdAt,
+        expiresAt,
+        sealedBytes,
+      });
     });
   }
 
   async sealFollowUpMessage({
+    expectedRecipientAddress,
     recipientEntry,
     trustStore,
     conversationId,
@@ -484,49 +498,54 @@ export class MlsCandidateClient {
     requireCanonicalUuid(clientMessageId, 'clientMessageId');
     requireUtcTimestamp(createdAt, 'createdAt');
     requireUtcTimestamp(expiresAt, 'expiresAt');
-    const session = this.#sessions.get(conversationId);
-    if (!session) throw new Error('Conversation not initialized.');
+    return this.#exclusive(conversationId, async () => {
+      const session = this.#sessions.get(conversationId);
+      if (!session) throw new Error('Conversation not initialized.');
 
-    const peer = await trustStore.verifyDirectoryEntry(recipientEntry);
-    if (
-      peer.deviceId !== session.peerDeviceId ||
-      peer.keyId !== session.peerKeyId ||
-      peer.fingerprintHex !== session.peerFingerprintHex
-    ) {
-      throw new PeerIdentityChangedError(
-        'Recipient device or key changed since conversation start; start a new conversation after out-of-band verification.',
-      );
-    }
+      const peer = await trustStore.verifyDirectoryEntry(recipientEntry, expectedRecipientAddress);
+      if (
+        peer.address !== session.peerAddress ||
+        peer.credentialIdentity !== session.peerCredentialIdentity ||
+        peer.deviceId !== session.peerDeviceId ||
+        peer.keyId !== session.peerKeyId ||
+        peer.fingerprintHex !== session.peerFingerprintHex
+      ) {
+        throw new PeerIdentityChangedError(
+          'Recipient device or key changed since conversation start; start a new conversation after out-of-band verification.',
+        );
+      }
 
-    const plaintextBytes = this.#encodePlaintext(plaintext);
-    const aad = buildAad({
-      conversationId,
-      clientMessageId,
-      senderTenantId: this.#tenantId,
-      senderUserId: this.#userId,
-      senderDeviceId: this.#deviceId,
-      recipientTenantId: peer.tenantId,
-      recipientUserId: peer.userId,
-      recipientDeviceId: peer.deviceId,
-      recipientKeyId: peer.keyId,
-      expiresAt,
-    });
-    const app = await createApplicationMessage(session.state, plaintextBytes, await suitePromise, aad);
-    app.consumed.forEach(zeroOutUint8Array);
-    session.state = app.newState;
-    const sealedBytes = packFollowUpBundle(encodeMlsWire('mls_private_message', { privateMessage: app.privateMessage }));
+      const plaintextBytes = this.#encodePlaintext(plaintext);
+      const aad = buildAad({
+        conversationId,
+        clientMessageId,
+        senderTenantId: this.#tenantId,
+        senderUserId: this.#userId,
+        senderDeviceId: this.#deviceId,
+        recipientTenantId: peer.tenantId,
+        recipientUserId: peer.userId,
+        recipientDeviceId: peer.deviceId,
+        recipientKeyId: peer.keyId,
+        expiresAt,
+      });
+      const app = await createApplicationMessage(session.state, plaintextBytes, await suitePromise, aad);
+      app.consumed.forEach(zeroOutUint8Array);
+      session.state = app.newState;
+      const sealedBytes = packFollowUpBundle(encodeMlsWire('mls_private_message', { privateMessage: app.privateMessage }));
 
-    return this.#buildSubmitEnvelope({
-      clientMessageId,
-      conversationId,
-      peer,
-      createdAt,
-      expiresAt,
-      sealedBytes,
+      return this.#buildSubmitEnvelope({
+        clientMessageId,
+        conversationId,
+        peer,
+        createdAt,
+        expiresAt,
+        sealedBytes,
+      });
     });
   }
 
   async openSealedBundle({
+    expectedSenderAddress,
     senderEntry,
     trustStore,
     conversationId,
@@ -540,90 +559,94 @@ export class MlsCandidateClient {
     requireCanonicalUuid(clientMessageId, 'clientMessageId');
     requireUtcTimestamp(expiresAt, 'expiresAt');
     requireCanonicalUuid(recipientKeyId, 'recipientKeyId');
+    return this.#exclusive(conversationId, async () => {
+      const sender = await trustStore.verifyDirectoryEntry(senderEntry, expectedSenderAddress);
+      const bundle = unpackBundle(sealedBytes);
+      const impl = await suitePromise;
 
-    const sender = await trustStore.verifyDirectoryEntry(senderEntry);
-    const bundle = unpackBundle(sealedBytes);
-    const impl = await suitePromise;
+      let session = this.#sessions.get(conversationId);
+      if (bundle.kind === 'initial') {
+        if (session) throw new Error('Initial Welcome received for an existing conversation.');
+        const config = buildMlsConfig([
+          [this.#credentialIdentity, this.#selfSignaturePublicKey()],
+          [sender.credentialIdentity, sender.signaturePublicKey],
+        ]);
+        const welcomeMsg = decodeExactMls(bundle.welcomeBytes);
+        if (welcomeMsg.wireformat !== 'mls_welcome') throw new Error('Expected MLS Welcome.');
+        const joined = await joinGroup(
+          welcomeMsg.welcome,
+          this.#keys.publicPackage,
+          this.#keys.privatePackage,
+          emptyPskIndex,
+          impl,
+          undefined,
+          undefined,
+          config,
+        );
+        if (!bytesEqual(joined.groupContext.groupId, encoder.encode(conversationId))) {
+          throw new Error('MLS group ID mismatch.');
+        }
+        const leaves = joined.ratchetTree.filter(node => node?.nodeType === 'leaf');
+        const members = leaves.map(node => decoder.decode(node.leaf.credential.identity)).sort();
+        const expectedMembers = [this.#credentialIdentity, sender.credentialIdentity].sort();
+        if (members.length !== 2 || members[0] !== expectedMembers[0] || members[1] !== expectedMembers[1]) {
+          throw new Error('Unexpected MLS group participants.');
+        }
+        session = {
+          state: joined,
+          peerAddress: sender.address,
+          peerCredentialIdentity: sender.credentialIdentity,
+          peerDeviceId: sender.deviceId,
+          peerKeyId: sender.keyId,
+          peerFingerprintHex: sender.fingerprintHex,
+        };
+      } else {
+        if (!session) throw new Error('Follow-up message received for unknown conversation.');
+        if (
+          sender.address !== session.peerAddress ||
+          sender.credentialIdentity !== session.peerCredentialIdentity ||
+          sender.deviceId !== session.peerDeviceId ||
+          sender.keyId !== session.peerKeyId ||
+          sender.fingerprintHex !== session.peerFingerprintHex
+        ) {
+          throw new PeerIdentityChangedError('Sender device or key changed for existing conversation.');
+        }
+      }
 
-    let session = this.#sessions.get(conversationId);
-    if (bundle.kind === 'initial') {
-      if (session) throw new Error('Initial Welcome received for an existing conversation.');
-      const config = buildMlsConfig([
-        [this.#credentialIdentity, this.#selfSignaturePublicKey()],
-        [sender.credentialIdentity, sender.signaturePublicKey],
-      ]);
-      const welcomeMsg = decodeExactMls(bundle.welcomeBytes);
-      if (welcomeMsg.wireformat !== 'mls_welcome') throw new Error('Expected MLS Welcome.');
-      const joined = await joinGroup(
-        welcomeMsg.welcome,
-        this.#keys.publicPackage,
-        this.#keys.privatePackage,
-        emptyPskIndex,
+      const expectedAad = buildAad({
+        conversationId,
+        clientMessageId,
+        senderTenantId: sender.tenantId,
+        senderUserId: sender.userId,
+        senderDeviceId: sender.deviceId,
+        recipientTenantId: this.#tenantId,
+        recipientUserId: this.#userId,
+        recipientDeviceId: this.#deviceId,
+        recipientKeyId,
+        expiresAt,
+      });
+      const appMsg = decodeExactMls(bundle.appBytes);
+      if (appMsg.wireformat !== 'mls_private_message' || appMsg.privateMessage.contentType !== 'application') {
+        throw new Error('Expected MLS application message.');
+      }
+      if (!bytesEqual(appMsg.privateMessage.authenticatedData, expectedAad)) {
+        throw new Error('Authenticated envelope metadata mismatch.');
+      }
+      const processed = await processPrivateMessage(
+        session.state,
+        appMsg.privateMessage,
+        makePskIndex(session.state, {}),
         impl,
-        undefined,
-        undefined,
-        config,
       );
-      if (!bytesEqual(joined.groupContext.groupId, encoder.encode(conversationId))) {
-        throw new Error('MLS group ID mismatch.');
+      if (processed.kind !== 'applicationMessage') {
+        throw new Error('Unexpected MLS message kind.');
       }
-      const leaves = joined.ratchetTree.filter(node => node?.nodeType === 'leaf');
-      const members = leaves.map(node => decoder.decode(node.leaf.credential.identity)).sort();
-      const expectedMembers = [this.#credentialIdentity, sender.credentialIdentity].sort();
-      if (members.length !== 2 || members[0] !== expectedMembers[0] || members[1] !== expectedMembers[1]) {
-        throw new Error('Unexpected MLS group participants.');
-      }
-      session = {
-        state: joined,
-        peerCredentialIdentity: sender.credentialIdentity,
-        peerDeviceId: sender.deviceId,
-        peerKeyId: sender.keyId,
-        peerFingerprintHex: sender.fingerprintHex,
-      };
-    } else {
-      if (!session) throw new Error('Follow-up message received for unknown conversation.');
-      if (
-        sender.deviceId !== session.peerDeviceId ||
-        sender.keyId !== session.peerKeyId ||
-        sender.fingerprintHex !== session.peerFingerprintHex
-      ) {
-        throw new PeerIdentityChangedError('Sender device or key changed for existing conversation.');
-      }
-    }
-
-    const expectedAad = buildAad({
-      conversationId,
-      clientMessageId,
-      senderTenantId: sender.tenantId,
-      senderUserId: sender.userId,
-      senderDeviceId: sender.deviceId,
-      recipientTenantId: this.#tenantId,
-      recipientUserId: this.#userId,
-      recipientDeviceId: this.#deviceId,
-      recipientKeyId,
-      expiresAt,
+      const plaintext = decoder.decode(processed.message);
+      processed.consumed.forEach(zeroOutUint8Array);
+      session.state = processed.newState;
+      this.#sessions.set(conversationId, session);
+      return plaintext;
     });
-    const appMsg = decodeExactMls(bundle.appBytes);
-    if (appMsg.wireformat !== 'mls_private_message' || appMsg.privateMessage.contentType !== 'application') {
-      throw new Error('Expected MLS application message.');
-    }
-    if (!bytesEqual(appMsg.privateMessage.authenticatedData, expectedAad)) {
-      throw new Error('Authenticated envelope metadata mismatch.');
-    }
-    const processed = await processPrivateMessage(
-      session.state,
-      appMsg.privateMessage,
-      makePskIndex(session.state, {}),
-      impl,
-    );
-    if (processed.kind !== 'applicationMessage') {
-      throw new Error('Unexpected MLS message kind.');
-    }
-    const plaintext = decoder.decode(processed.message);
-    processed.consumed.forEach(zeroOutUint8Array);
-    session.state = processed.newState;
-    this.#sessions.set(conversationId, session);
-    return plaintext;
   }
 
   #encodePlaintext(plaintext) {

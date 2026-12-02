@@ -50,6 +50,7 @@ async function handle(command) {
     }
     case 'seal_first': {
       const envelope = await getClient(command.name).sealFirstMessage({
+        expectedRecipientAddress: command.expectedRecipientAddress,
         recipientEntry: command.recipientEntry,
         trustStore: getTrustStore(command.name),
         conversationId: command.conversationId,
@@ -62,6 +63,7 @@ async function handle(command) {
     }
     case 'seal_followup': {
       const envelope = await getClient(command.name).sealFollowUpMessage({
+        expectedRecipientAddress: command.expectedRecipientAddress,
         recipientEntry: command.recipientEntry,
         trustStore: getTrustStore(command.name),
         conversationId: command.conversationId,
@@ -74,6 +76,7 @@ async function handle(command) {
     }
     case 'open': {
       const plaintext = await getClient(command.name).openSealedBundle({
+        expectedSenderAddress: command.expectedSenderAddress,
         senderEntry: command.senderEntry,
         trustStore: getTrustStore(command.name),
         conversationId: command.conversationId,

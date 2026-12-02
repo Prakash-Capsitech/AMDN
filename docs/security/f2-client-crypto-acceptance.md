@@ -38,19 +38,21 @@ ceremonies, F3 worker delivery, P01–P03 and N01/N02 explicitly open.
   - Initial messages bundle `MLS Welcome` + `MLS PrivateMessage` (`AMDN1`
     header) and follow-ups carry `MLS PrivateMessage` (`AMDN2` header) within
     the 128 KiB ciphertext ceiling, binding `(profile, conversation_id,
-    client_message_id, sender/recipient tenant/user/device/key IDs, expires_at)`
-    as authenticated data (AAD). Final production wire framing, anti-rollback
-    storage and key-binding ceremonies remain pending E01–E06 / A04 review.
+    client_message_id, sender tenant/user/device IDs, recipient
+    tenant/user/device/key IDs, expires_at)` as authenticated data (AAD). Final
+    production wire framing, anti-rollback storage and key-binding ceremonies
+    remain pending E01–E06 / A04 review.
 
 ## Evidence and remaining work
 
 - `make verify` (`make crypto-test`) runs
-  [mls-adapter.test.mjs](../../clients/crypto/mls-adapter.test.mjs) (5 Node
+  [mls-adapter.test.mjs](../../clients/crypto/mls-adapter.test.mjs) (7 Node
   scenarios alongside the 12 retained F0 spike scenarios) checking
-  `PRODUCTION_APPROVED === false`, fingerprint computation, first-contact
-  `UnverifiedPeerError`, two-tenant seal/open/follow-up/reply with plaintext
-  canary absence, provider key substitution & device-replacement blocking
-  (`PeerIdentityChangedError`), ciphertext/AAD tamper rejection and canonical
+  `PRODUCTION_APPROVED === false`, independent fingerprint oracle parity,
+  first-contact `UnverifiedPeerError`, two-tenant seal/open/follow-up/reply with
+  plaintext canary absence, provider key substitution, cross-contact directory
+  substitution and device-replacement blocking (`PeerIdentityChangedError`),
+  concurrent session exclusivity, ciphertext/AAD tamper rejection and canonical
   base64url validation.
 - `make harness-test` runs
   [F2ExitGateAcceptanceTests.cs](../../tests/Harness/F2ExitGateAcceptanceTests.cs)
