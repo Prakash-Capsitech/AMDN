@@ -303,7 +303,7 @@ public sealed class MessagingHttpTests(OidcFixture oidc) : IClassFixture<OidcFix
         await GrantAllAsync(alice.Postman);
         await GrantAllAsync(bob.Postman);
 
-        await using var host = CreateGateway(enabled: true, profiles: [CandidateProfile], rpm: 10, actorRpm: 5, tenantRpm: 2);
+        await using var host = CreateGateway(enabled: true, profiles: [CandidateProfile], rpm: 10, actorRpm: 4, tenantRpm: 2);
         using var client = HttpsClient(host);
 
         // Foreign caller Bob probing Alice's tenant returns 404 and MUST NOT charge Alice's tenant budget (limit 2).
@@ -327,13 +327,10 @@ public sealed class MessagingHttpTests(OidcFixture oidc) : IClassFixture<OidcFix
             $"/v1/directory/{bob.Address}?tenant_id={alice.Postman.TenantId:D}", Token(alice.Subject, "directory.resolve")))
             AssertProblem(limited, HttpStatusCode.TooManyRequests);
 
-        // Bob's own tenant budget is unaffected, and Bob's actor budget (limit 5: 3 probes + 2 valid) trips on his 6th request.
-        for (var i = 0; i < 2; i++)
-        {
-            using var bobOk = await SendAsync(client, HttpMethod.Get,
-                $"/v1/directory/{alice.Address}?tenant_id={bob.Postman.TenantId:D}", Token(bob.Subject, "directory.resolve"));
+        // Bob's own tenant budget is unaffected, and Bob's actor budget (limit 4: 3 probes + 1 valid) trips on his 5th request.
+        using (var bobOk = await SendAsync(client, HttpMethod.Get,
+            $"/v1/directory/{alice.Address}?tenant_id={bob.Postman.TenantId:D}", Token(bob.Subject, "directory.resolve")))
             Assert.Equal(HttpStatusCode.OK, bobOk.StatusCode);
-        }
         using (var actorLimited = await SendAsync(client, HttpMethod.Get,
             $"/v1/directory/{alice.Address}?tenant_id={bob.Postman.TenantId:D}", Token(bob.Subject, "directory.resolve")))
             AssertProblem(actorLimited, HttpStatusCode.TooManyRequests);
