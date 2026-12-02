@@ -41,10 +41,12 @@ public static class IdentityDatabase
                       AND NOT pg_has_role(current_user,'amdn_identity_owner','MEMBER')
                       AND NOT pg_has_role(current_user,'amdn_identity_enrollment','MEMBER')
                       AND NOT pg_has_role(current_user,'amdn_identity_ceremony_executor','MEMBER')
+                      AND NOT pg_has_role(current_user,'amdn_messaging_app','MEMBER')
+                      AND NOT pg_has_role(current_user,'amdn_messaging_executor','MEMBER')
                       AND (@role='amdn_identity_runtime' OR NOT pg_has_role(current_user,'amdn_identity_runtime','MEMBER'))
                       AND (@role='amdn_identity_provisioner' OR NOT pg_has_role(current_user,'amdn_identity_provisioner','MEMBER'))
                       AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-                        WHERE n.nspname IN ('amdn_identity','amdn_enrollment') AND pg_has_role(current_user,c.relowner,'MEMBER'))
+                        WHERE n.nspname IN ('amdn_identity','amdn_enrollment','amdn_messaging') AND pg_has_role(current_user,c.relowner,'MEMBER'))
                     FROM pg_roles WHERE rolname=current_user
                     """, connection);
                 check.Parameters.AddWithValue("role", role);

@@ -1,0 +1,139 @@
+# Encrypted message persistence and transactional outbox (F2.3)
+
+F2.3 adds embedded migration `009_messaging_persistence.sql`, dedicated messaging
+roles in [roles.sql](../../src/Infrastructure/Identity/Migrations/roles.sql), a
+guarded execute-only database pool in
+[MessagingDatabase.cs](../../src/Infrastructure/Messaging/MessagingDatabase.cs),
+an internal persistence bridge in
+[MessagingStore.cs](../../src/Infrastructure/Messaging/MessagingStore.cs) and
+the `DirectoryEntryProjection` model in
+[EnvelopeModels.cs](../../src/Messaging/Envelopes/EnvelopeModels.cs).
+No Gateway HTTP route (`POST /v1/messages`, `GET /v1/messages/{envelopeId}`,
+`GET /v1/directory`) or worker delivery handler (`src/Workers`) is enabled here.
+
+## Schema, atomic outbox and retention triggers
+
+Migration 009 leaves applied migrations 001–008 byte-for-byte unchanged, adds a
+composite uniqueness constraint `identity_keys_owner_device_unique` on
+`amdn_identity.identity_key_records(tenant_id, user_id, device_id, key_id)` and
+creates five forced-RLS tables in the dedicated `amdn_messaging` schema:
+
+- **`amdn_messaging.messaging_grants`**: explicit per-owner grants for
+  `message.send`, `message.status` and `directory.resolve`, linked by composite
+  foreign key to `amdn_identity.postmen(tenant_id, owner_user_id, postman_id)`.
+  `DELETE`, `TRUNCATE`, identity mutation and reactivation from `'revoked'` are
+  rejected (`23514`).
+- **`amdn_messaging.envelopes`**: opaque sealed ciphertext (`1..131,072` bytes)
+  and server-computed `ciphertext_sha256`, server-derived sender attribution
+  (`sender_user_id`, `sender_postman_id`, `sender_device_id`, `sender_key_id`),
+  recipient routing snapshot (`recipient_address`, `recipient_tenant_id`,
+  `recipient_user_id`, `recipient_postman_id`, `recipient_device_id`,
+  `recipient_key_id`), `UNIQUE(tenant_id, sender_user_id, client_message_id)`,
+  composite foreign keys to both sender and recipient `postmen`, `devices`,
+  `identity_key_records` and `communication_addresses`, and monotonic
+  delivery-state invariants (`ACCEPTED` start, terminal states immutable,
+  strictly incrementing `state_version`). There are no plaintext or private-key
+  columns.
+- **`amdn_messaging.delivery_events`**: append-only delivery state transitions
+  per `(tenant_id, envelope_id, state_version)` starting at `(1, NULL, 'ACCEPTED', 'none')`.
+  `UPDATE`, `DELETE` and `TRUNCATE` are rejected (`23514`).
+- **`amdn_messaging.outbox_events`**: transactional outbox carrying only
+  immutable UUIDs and minimal routing references (`event_id`, `tenant_id`,
+  `sender_user_id`, `envelope_id`, `event_type = 'envelope.accepted'`,
+  `aggregate_version`, `recipient_tenant_id`, `recipient_user_id`,
+  `recipient_device_id`, `recipient_key_id`, `status`, `attempts`, `created_at`,
+  `published_at`) — **never ciphertext, plaintext or addresses**. Routing
+  columns and `'published'` rows are immutable; `DELETE` and `TRUNCATE` are
+  rejected (`23514`).
+- **`amdn_messaging.message_commands`**: append-only exact-byte idempotency
+  ledger keyed by `(tenant_id, user_id, operation, idempotency_key)` storing
+  the 32-byte `request_digest`, `envelope_id` and `accepted_at`.
+
+## Execute-only role boundary and forced RLS
+
+All five tables in `amdn_messaging` enable and force row-level security. Two
+non-login, unprivileged roles separate application execution from schema
+ownership:
+
+- **`amdn_messaging_app`** (execute-only application role): has `USAGE` on
+  `amdn_messaging` only (no `USAGE` on `amdn_identity` or `amdn_enrollment`),
+  no table/column privileges in any schema, no `CREATE` privileges, and
+  `EXECUTE` exclusively on three `SECURITY DEFINER` entry functions owned by
+  `amdn_messaging_executor`:
+  1. `amdn_messaging.submit_message(...)`
+  2. `amdn_messaging.read_message_status(...)`
+  3. `amdn_messaging.resolve_directory(...)`
+- **`amdn_messaging_executor`** (non-owner, non-`BYPASSRLS` definer role): runs
+  under forced RLS (`executor_scope` on `amdn_messaging.*`, `messaging_executor`
+  read policies on `amdn_identity.*`) after calling the narrow owner-defined
+  helper `amdn_messaging.messaging_context` to verify active
+  tenant/user/membership/postman rows and set transaction-local `amdn.*`
+  context. It resolves exact-address recipient snapshots only via the narrow
+  owner-defined helper `amdn_messaging.resolve_recipient_snapshot`, preventing
+  directory enumeration or cross-tenant table scans.
+
+In `submit_message`, locking the sender's active `message.send` grant
+`FOR UPDATE` serializes concurrent retries and grant revocation, verifies an
+active sender device and active bound messaging key, checks exact-byte
+idempotency (`request_digest`), verifies recipient `receive_enabled` policy and
+expected `(device_id, key_id, encryption_profile)` snapshot, and commits
+`envelopes`, `delivery_events`, `outbox_events` and `message_commands`
+atomically in one transaction.
+
+[MessagingDatabase.cs](../../src/Infrastructure/Messaging/MessagingDatabase.cs),
+[IdentityDatabase.cs](../../src/Infrastructure/Identity/IdentityDatabase.cs) and
+[EnrollmentDatabase.cs](../../src/Enrollment/EnrollmentDatabase.cs) enforce
+mutual role non-overlap, reject table ownership across `amdn_identity`,
+`amdn_enrollment` and `amdn_messaging`, disable startup `Options` and reject
+sync connection opens.
+
+## Internal store bridge
+
+[MessagingStore.cs](../../src/Infrastructure/Messaging/MessagingStore.cs) is an
+internal bridge over `MessagingDatabase.Pool` (not registered on Gateway):
+
+- Validates `VerifiedExternalSubject`, tenant/envelope UUIDs, idempotency keys
+  (16–128 visible ASCII bytes), normalized addresses and F2.2
+  [MessageSubmissionParser](../../src/Messaging/Envelopes/MessageSubmissionParser.cs)
+  (including the fail-closed default `EnvelopeValidationPolicy`) **before**
+  opening a database connection.
+- Checks `policy.IsProfileAllowed` on `ResolveDirectoryAsync` so keys with
+  unapproved encryption profiles fail closed (`404`).
+
+## Evidence and remaining work
+
+- `make verify` runs [EnvelopeValidationTests.cs](../../tests/Integration/EnvelopeValidationTests.cs)
+  (including `DirectoryEntryProjection` and `MessagingStore.IsValidIdempotencyKey`
+  invariants) and [test_harness_runner.py](../../tests/Repository/test_harness_runner.py)
+  (verifying redaction of all 9 disposable harness secrets including
+  `MessagingAppPassword`).
+- `make harness-test` runs [MessagingPersistenceTests.cs](../../tests/Harness/MessagingPersistenceTests.cs),
+  [AuthorizationAcceptanceTests.cs](../../tests/Harness/AuthorizationAcceptanceTests.cs)
+  and [MessagingKeyPersistenceTests.cs](../../tests/Harness/MessagingKeyPersistenceTests.cs)
+  against real PostgreSQL 18 covering:
+  - two-tenant (`Tenant A` -> `Tenant B`) directory resolution, encrypted
+    submission, atomic `envelopes` + `delivery_events` + `outbox_events` +
+    `message_commands` commit, ciphertext digest verification, outbox
+    no-ciphertext schema assertion and plaintext canary absence;
+  - fail-closed default encryption-profile policy (`400` / `404`, zero rows);
+  - exact-byte idempotent replay (`Replayed = true`, no duplicate rows), `409`
+    on modified bytes for the same key and `409` on `client_message_id` reuse;
+  - **atomic outbox failure rollback** (injected `BEFORE INSERT` failure on
+    `outbox_events` leaves 0 rows across all four tables; retry succeeds);
+  - recipient unknown address (`404`), `receive_enabled = false` (`404`
+    directory / `403` submit), stale `expected_device_id`/`expected_key_id`/profile
+    (`409`) and cascaded device/key revocation (`404`);
+  - missing/expired/revoked sender grants (`403`), revoked sender key (`403`),
+    revoked membership (`404`, including blocking replay), same-tenant and
+    cross-tenant status isolation (`404`);
+  - size-one pool reuse under concurrent two-tenant load with zero residual
+    `amdn.*` settings, role/pool boundary rejection of all foreign logins and
+    temporary `amdn_messaging` table ownership, forced RLS across all 5 tables,
+    retention/immutability triggers and `SIGKILL` PostgreSQL restart durability.
+
+See the [F2 plan](../plan/f2.md) for remaining slices: F2.4 opt-in HTTP
+submission/status/directory routes, F2.5 client `ts-mls` integration and peer
+verification UX, worker outbox relay/delivery (`src/Workers`), key-binding
+ceremonies, Proposed [ADRs](../adr/README.md), E01–E06, A01–A07,
+[P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
+[native checks N01/N02](agent-safety.md#pending-native-checks) remain open.

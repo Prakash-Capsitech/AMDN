@@ -181,7 +181,8 @@ public sealed class MessagingKeyPersistenceTests(OidcFixture oidc) : IClassFixtu
         foreach (var assignment in new[] { "profile='amdn-mls-candidate/2'", "public_key_bytes=decode(''||repeat('aa',32),'hex')", "key_fingerprint=decode(''||repeat('bb',32),'hex')" })
             await Denied(owner, $"UPDATE amdn_identity.identity_key_records SET {assignment} WHERE key_id=@id", "23514", ("id", keyId));
         await Denied(owner, "DELETE FROM amdn_identity.identity_key_records WHERE key_id=@id", "23514", ("id", keyId));
-        await Denied(owner, "TRUNCATE amdn_identity.identity_key_records", "23514");
+        await Denied(owner, "TRUNCATE amdn_identity.identity_key_records", "0A000");
+        await Denied(owner, "TRUNCATE amdn_identity.identity_key_records CASCADE", "23514");
 
         // Revocation is terminal, advances record_version, sets revoked_at, and still blocks public-key reuse.
         await Sql(owner, "UPDATE amdn_identity.identity_key_records SET status='revoked' WHERE key_id=@id", ("id", keyId));
@@ -204,7 +205,8 @@ public sealed class MessagingKeyPersistenceTests(OidcFixture oidc) : IClassFixtu
             VALUES(@tenant,@user,@postman,@addr)
             """, "23514", ("tenant", alice.TenantId), ("user", alice.UserId), ("postman", bob.PostmanId), ("addr", $"bad.{Guid.NewGuid():N}@tenant.example"));
         await Denied(owner, "DELETE FROM amdn_identity.communication_addresses WHERE address_id=@id", "23514", ("id", addrId));
-        await Denied(owner, "TRUNCATE amdn_identity.communication_addresses", "23514");
+        await Denied(owner, "TRUNCATE amdn_identity.communication_addresses", "0A000");
+        await Denied(owner, "TRUNCATE amdn_identity.communication_addresses CASCADE", "23514");
 
         // Revoking Alice's address still blocks Bob from claiming it.
         await Sql(owner, "UPDATE amdn_identity.communication_addresses SET status='revoked' WHERE address_id=@id", ("id", addrId));

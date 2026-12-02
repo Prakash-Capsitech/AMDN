@@ -197,14 +197,15 @@ class HarnessRunnerTests(unittest.TestCase):
                     run.setup()
                 state = json.loads((run.private / "state.json").read_text())
                 fields = ("AppPassword", "NatsToken", "IdentityRuntimePassword", "IdentityProvisionerPassword",
-                          "IdentityMigrationPassword", "IdentityEnrollmentPassword", "IdentityDualRolePassword")
-                self.assertEqual(8, len(set(run.secrets)))
+                          "IdentityMigrationPassword", "IdentityEnrollmentPassword", "IdentityDualRolePassword",
+                          "MessagingAppPassword")
+                self.assertEqual(9, len(set(run.secrets)))
                 self.assertEqual(run.secrets[1:], [state[field] for field in fields])
                 self.assertEqual(0o600, (run.private / "state.json").stat().st_mode & 0o777)
                 run.command([sys.executable, "-c", "import sys; print(sys.stdin.read())"],
                             "credential-redaction", data="\n".join(run.secrets))
                 log = next(run.evidence.glob("*-credential-redaction.log")).read_text()
-                self.assertEqual(["[REDACTED]"] * 8, log.split())
+                self.assertEqual(["[REDACTED]"] * 9, log.split())
             finally:
                 run.started = False
                 run.cleanup()

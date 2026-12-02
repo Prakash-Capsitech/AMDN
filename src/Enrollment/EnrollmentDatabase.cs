@@ -32,18 +32,20 @@ public static class EnrollmentDatabase
                     AND (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication))
                   AND NOT pg_has_role('amdn_identity_ceremony_executor','amdn_identity_owner','MEMBER')
                   AND NOT pg_has_role('amdn_identity_ceremony_executor','amdn_identity_provisioner','MEMBER')
-                  AND NOT EXISTS(SELECT FROM unnest(ARRAY['amdn_identity_owner','amdn_identity_runtime','amdn_identity_provisioner','amdn_identity_ceremony_executor']) r WHERE pg_has_role(current_user,r,'MEMBER'))
+                  AND NOT EXISTS(SELECT FROM unnest(ARRAY['amdn_identity_owner','amdn_identity_runtime','amdn_identity_provisioner','amdn_identity_ceremony_executor','amdn_messaging_app','amdn_messaging_executor']) r WHERE pg_has_role(current_user,r,'MEMBER'))
                   AND NOT EXISTS(SELECT FROM pg_roles r WHERE (r.rolsuper OR r.rolbypassrls OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication) AND pg_has_role(current_user,r.oid,'MEMBER'))
                   AND NOT EXISTS(SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-                    WHERE n.nspname IN ('amdn_identity','amdn_enrollment') AND c.relkind IN ('r','p','v','m','f')
+                    WHERE n.nspname IN ('amdn_identity','amdn_enrollment','amdn_messaging') AND c.relkind IN ('r','p','v','m','f')
                       AND (pg_has_role(current_user,c.relowner,'MEMBER')
                         OR has_table_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
                         OR has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')))
                   AND NOT has_schema_privilege(current_user,'amdn_identity','CREATE')
                   AND NOT has_schema_privilege(current_user,'amdn_enrollment','CREATE')
+                  AND NOT has_schema_privilege(current_user,'amdn_messaging','CREATE')
                   AND has_schema_privilege(current_user,'amdn_identity','USAGE')
                   AND has_schema_privilege(current_user,'amdn_enrollment','USAGE')
-                  AND NOT EXISTS(SELECT FROM pg_proc p WHERE p.pronamespace='amdn_identity'::regnamespace AND has_function_privilege(current_user,p.oid,'EXECUTE'))
+                  AND NOT EXISTS(SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                    WHERE n.nspname IN ('amdn_identity','amdn_messaging') AND has_function_privilege(current_user,p.oid,'EXECUTE'))
                   AND (SELECT count(*)=5 AND bool_and(p.prosecdef AND p.proowner='amdn_identity_ceremony_executor'::regrole
                     AND p.proname=ANY(ARRAY['authorize','begin','reserve','finish','fail'])
                     AND has_function_privilege(current_user,p.oid,'EXECUTE')) FROM pg_proc p WHERE p.pronamespace='amdn_enrollment'::regnamespace)

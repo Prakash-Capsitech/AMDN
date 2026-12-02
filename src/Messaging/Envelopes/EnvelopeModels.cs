@@ -129,6 +129,55 @@ public sealed record MessageStatusProjection
     }
 }
 
+// Public directory resolution projection matching the OpenAPI DirectoryEntry schema.
+public sealed record DirectoryEntryProjection
+{
+    public string Address { get; }
+    public Guid TenantId { get; }
+    public Guid UserId { get; }
+    public Guid PostmanId { get; }
+    public Guid DeviceId { get; }
+    public Guid KeyId { get; }
+    public long IdentityVersion { get; }
+    public string EncryptionProfile { get; }
+    public string PublicKeyPackage { get; }
+
+    public DirectoryEntryProjection(
+        string address,
+        Guid tenantId,
+        Guid userId,
+        Guid postmanId,
+        Guid deviceId,
+        Guid keyId,
+        long identityVersion,
+        string encryptionProfile,
+        string publicKeyPackage)
+    {
+        if (!EnvelopeValidationPolicy.IsValidNormalizedAddress(address))
+            throw new ArgumentException("Address must be a canonical normalized address.", nameof(address));
+        if (tenantId == Guid.Empty) throw new ArgumentException("Tenant ID must be non-empty.", nameof(tenantId));
+        if (userId == Guid.Empty) throw new ArgumentException("User ID must be non-empty.", nameof(userId));
+        if (postmanId == Guid.Empty) throw new ArgumentException("Postman ID must be non-empty.", nameof(postmanId));
+        if (deviceId == Guid.Empty) throw new ArgumentException("Device ID must be non-empty.", nameof(deviceId));
+        if (keyId == Guid.Empty) throw new ArgumentException("Key ID must be non-empty.", nameof(keyId));
+        if (identityVersion is < 1 or > 9007199254740991) throw new ArgumentOutOfRangeException(nameof(identityVersion));
+        if (!EnvelopeValidationPolicy.IsValidProfileSyntax(encryptionProfile))
+            throw new ArgumentException("Encryption profile syntax is invalid.", nameof(encryptionProfile));
+        if (string.IsNullOrWhiteSpace(publicKeyPackage))
+            throw new ArgumentException("Public key package must be non-empty.", nameof(publicKeyPackage));
+
+        Address = address;
+        TenantId = tenantId;
+        UserId = userId;
+        PostmanId = postmanId;
+        DeviceId = deviceId;
+        KeyId = keyId;
+        IdentityVersion = identityVersion;
+        EncryptionProfile = encryptionProfile;
+        PublicKeyPackage = publicKeyPackage;
+    }
+}
+
 public sealed record EnvelopeValidationResult(EnvelopeValidationError Error, ValidatedMessageSubmission? Submission = null)
 {
     public bool IsValid => Error == EnvelopeValidationError.None && Submission is not null;
