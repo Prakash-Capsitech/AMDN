@@ -7,13 +7,16 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddAmdnIdentityAuthentication(builder.Configuration);
 IdentityHttp.Configure(builder, "IdentityApi", provisioning: false);
 EnrollmentHttp.Configure(builder);
+MessagingHttp.Configure(builder);
 var app = builder.Build();
 app.UseRouting();
 app.Use(IdentityHttp.Errors);
 app.Use(EnrollmentHttp.Transport);
+app.Use(MessagingHttp.Transport);
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapEnrollmentEndpoints();
+app.MapMessagingEndpoints();
 if (app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<IdentityApiSettings>>().Get("IdentityApi").Enabled)
 {
     app.UseRateLimiter();

@@ -10,6 +10,7 @@
     <EmbeddedResource Include="Identity/Migrations/007_enrollment_http.sql" LogicalName="Identity.007.sql" />
     <EmbeddedResource Include="Identity/Migrations/008_messaging_keys.sql" LogicalName="Identity.008.sql" />
     <EmbeddedResource Include="Identity/Migrations/009_messaging_persistence.sql" LogicalName="Identity.009.sql" />
+    <EmbeddedResource Include="Identity/Migrations/010_messaging_http.sql" LogicalName="Identity.010.sql" />
     <ProjectReference Include="../Identity/AMDN.Identity.csproj" />
     <ProjectReference Include="../Postman/AMDN.Postman.csproj" />
     <ProjectReference Include="../Messaging/AMDN.Messaging.csproj" />

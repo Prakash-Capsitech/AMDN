@@ -143,8 +143,10 @@ internal bridge over `MessagingDatabase.Pool` (not registered on Gateway):
     temporary `amdn_messaging` table ownership, forced RLS across all 5 tables,
     retention/immutability triggers and `SIGKILL` PostgreSQL restart durability.
 
-See the [F2 plan](../plan/f2.md) for remaining slices: F2.4 opt-in HTTP
-submission/status/directory routes, F2.5 client `ts-mls` integration and peer
+See [F2.4 opt-in messaging HTTP](messaging-http.md) for the default-disabled
+Gateway routes and migration 010 preflight (`amdn_messaging.authorize_action`)
+layered over `MessagingStore`, and the [F2 plan](../plan/f2.md) for remaining
+slices: F2.5 client `ts-mls` integration and peer
 verification UX, worker outbox relay/delivery (`src/Workers`), key-binding
 ceremonies, Proposed [ADRs](../adr/README.md), E01–E06, A01–A07,
 [P01–P03](../../tests/Harness/README.md#evidence-and-scope) and

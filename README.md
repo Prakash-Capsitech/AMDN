@@ -37,9 +37,12 @@ and F2.2 adds [envelope validation and messaging domain contracts](docs/security
 with a fail-closed encryption-profile allowlist. F2.3 adds
 [encrypted message persistence and transactional outbox](docs/security/messaging-persistence.md)
 (migration 009, execute-only `amdn_messaging_app`/`amdn_messaging_executor` roles,
-forced RLS and an internal `MessagingStore` bridge, with no Gateway HTTP routes
-or worker delivery handlers enabled).
-Full enrollment UI, key-binding ceremonies, policy-mutation APIs, messaging HTTP routes, message delivery, production encryption, a complete web application and
+forced RLS and `MessagingStore`), and F2.4 adds
+[opt-in message submission, status and directory HTTP](docs/security/messaging-http.md)
+(default-disabled Gateway routes `POST /v1/messages`, `GET /v1/messages/{id}/status`
+and `GET /v1/directory/{address}` with migration 010 preflight, explicit
+fail-closed profile allowlist and global/actor/tenant budgets).
+Full enrollment UI, key-binding ceremonies, policy-mutation APIs, client MLS integration, worker message delivery, production encryption, a complete web application and
 production deployment are not implemented.
 An isolated synthetic [MLS experiment](clients/crypto/README.md) runs in Node and
 Chrome; it is not an application encryption adapter. The separate
@@ -74,9 +77,11 @@ With `IdentityApi` explicitly configured, Gateway exposes an owner-only postman
 read. The separate `src/Provisioning` service provides operator-only tenant and
 membership provisioning. Both API surfaces are disabled by default; see the
 [F1.3 configuration guide](docs/security/provisioning-owner-access.md#configuration-and-administration).
-No messaging endpoint is implemented.
 The separate [enrollment configuration](docs/security/enrollment-http.md) enables
-device credential enrollment/replacement/revocation with its own execution pool.
+device credential enrollment/replacement/revocation with its own execution pool,
+and [MessagingApi configuration](docs/security/messaging-http.md) enables the
+opt-in message submission, status and directory routes with an empty fail-closed
+encryption-profile allowlist by default.
 
 The health response is process liveness only; it does not certify delivery readiness.
 The separate worker host can be started with `dotnet run --project src/Workers`.
