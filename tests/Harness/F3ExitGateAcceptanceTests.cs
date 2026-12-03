@@ -159,7 +159,9 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
             Assert.Equal(aliceKeyId, aliceDirEntry.GetProperty("key_id").GetGuid());
             await probe.CallAsync(new { op = "trust", name = "bob", address = aliceAddress, fingerprintHex = aliceFp });
 
-            var bobItems = await DrainInboxAsync(client, bobSubject, bobPostman.TenantId, limit: 1);
+            var (bobItems, bobPages, bobCursors) = await DrainInboxAsync(client, bobSubject, bobPostman.TenantId, limit: 1);
+            Assert.Equal(2, bobPages);
+            Assert.False(string.IsNullOrWhiteSpace(Assert.Single(bobCursors)));
             Assert.Equal(2, bobItems.Count);
             Assert.Equal(env1Id, bobItems[0].GetProperty("envelope").GetProperty("envelope_id").GetGuid());
             Assert.Equal(env2Id, bobItems[1].GetProperty("envelope").GetProperty("envelope_id").GetGuid());
@@ -199,7 +201,8 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
                 JsonSerializer.SerializeToUtf8Bytes(sealedReply.GetProperty("envelope")));
 
             await WaitForStatusAsync(client, bobSubject, bobPostman.TenantId, envReplyId, "INBOX_STORED", delivered: false);
-            var aliceItems = await DrainInboxAsync(client, aliceSubject, alicePostman.TenantId, limit: 10);
+            var (aliceItems, alicePages, _) = await DrainInboxAsync(client, aliceSubject, alicePostman.TenantId, limit: 10);
+            Assert.Equal(1, alicePages);
             var replyItem = Assert.Single(aliceItems, i => i.GetProperty("envelope").GetProperty("envelope_id").GetGuid() == envReplyId);
             var openedReply = await OpenInboxItemAsync(probe, "alice", bobAddress, bobDirEntry, replyItem);
             Assert.Equal(canaryReply, openedReply);
@@ -210,7 +213,7 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
 
             // 8. Unacknowledged short-TTL envelope is automatically swept to EXPIRED by live ExpirySweepWorker
             //    and subsequent late ack returns 409 Conflict.
-            var shortExpiry = FormatMicrosUtc(DateTimeOffset.UtcNow.AddSeconds(3));
+            var shortExpiry = FormatMicrosUtc(DateTimeOffset.UtcNow.AddSeconds(5));
             var sealedExpired = await probe.CallAsync(new
             {
                 op = "seal_followup",
@@ -227,21 +230,19 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
                 "f3-e2e-exp-" + Guid.NewGuid().ToString("N"),
                 JsonSerializer.SerializeToUtf8Bytes(sealedExpired.GetProperty("envelope")));
 
+            await WaitForStatusAsync(client, aliceSubject, alicePostman.TenantId, envExpiredId, "INBOX_STORED", delivered: false);
             await WaitForStatusAsync(client, aliceSubject, alicePostman.TenantId, envExpiredId, "EXPIRED", delivered: false, expectedReason: "expired");
 
-            // If it had reached inbox_deliveries before expiry, verify late ack returns 409 Conflict.
             await using (var owner = await OwnerAsync())
             {
                 var maybeDelId = await SqlAsync(owner,
                     "SELECT delivery_id FROM amdn_messaging.inbox_deliveries WHERE envelope_id=@e", ("e", envExpiredId));
-                if (maybeDelId is Guid expDelId)
-                {
-                    using var lateAck = await SendHttpAsync(client, HttpMethod.Post,
-                        $"/v1/deliveries/{expDelId:D}/ack?tenant_id={bobPostman.TenantId:D}",
-                        Token(bobSubject, "delivery.ack"),
-                        JsonSerializer.SerializeToUtf8Bytes(new { device_id = bobDeviceId.ToString("D"), receipt_kind = "device_stored" }));
-                    Assert.Equal(HttpStatusCode.Conflict, lateAck.StatusCode);
-                }
+                var expDelId = Assert.IsType<Guid>(maybeDelId);
+                using var lateAck = await SendHttpAsync(client, HttpMethod.Post,
+                    $"/v1/deliveries/{expDelId:D}/ack?tenant_id={bobPostman.TenantId:D}",
+                    Token(bobSubject, "delivery.ack"),
+                    JsonSerializer.SerializeToUtf8Bytes(new { device_id = bobDeviceId.ToString("D"), receipt_kind = "device_stored" }));
+                Assert.Equal(HttpStatusCode.Conflict, lateAck.StatusCode);
             }
         }
         finally
@@ -335,14 +336,26 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
             envId = await SubmitMessageOkAsync(preClient, aliceSubject, alicePostman.TenantId,
                 "f3-rst-" + Guid.NewGuid().ToString("N"),
                 JsonSerializer.SerializeToUtf8Bytes(sealedMsg.GetProperty("envelope")));
+
+            // Relay pending outbox rows to JetStream file store without consuming yet.
+            await using (var preRuntime = CreateRuntime(_state, streamName, subjectName, consumerName))
+            {
+                await preRuntime.EnsureTopologyAsync(CancellationToken.None);
+                var relay = new OutboxRelayProcessor(preRuntime);
+                while (await relay.RelayBatchAsync() > 0) { }
+            }
+
+            await AssertStatusAsync(preClient, aliceSubject, alicePostman.TenantId, envId, "QUEUED", delivered: false, "none");
         }
 
-        // Relay pending outbox rows to JetStream file store without consuming yet.
-        await using (var preRuntime = CreateRuntime(_state, streamName, subjectName, consumerName))
+        await using (var owner = await OwnerAsync())
         {
-            await preRuntime.EnsureTopologyAsync(CancellationToken.None);
-            var relay = new OutboxRelayProcessor(preRuntime);
-            while (await relay.RelayBatchAsync() > 0) { }
+            Assert.Equal("QUEUED", await SqlAsync(owner,
+                "SELECT current_state FROM amdn_messaging.envelopes WHERE envelope_id=@e", ("e", envId)));
+            Assert.Equal("published", await SqlAsync(owner,
+                "SELECT status FROM amdn_messaging.outbox_events WHERE envelope_id=@e", ("e", envId)));
+            Assert.Equal(0L, await SqlAsync(owner,
+                "SELECT count(*) FROM amdn_messaging.inbox_deliveries WHERE envelope_id=@e", ("e", envId)));
         }
 
         // Phase 2: SIGKILL and restart BOTH PostgreSQL 18 and NATS JetStream containers!
@@ -360,7 +373,8 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             await WaitForStatusAsync(postClient, aliceSubject, alicePostman.TenantId, envId, "INBOX_STORED", delivered: false);
 
-            var bobItems = await DrainInboxAsync(postClient, bobSubject, bobPostman.TenantId, limit: 10);
+            var (bobItems, bobPages, _) = await DrainInboxAsync(postClient, bobSubject, bobPostman.TenantId, limit: 10);
+            Assert.Equal(1, bobPages);
             var item = Assert.Single(bobItems, i => i.GetProperty("envelope").GetProperty("envelope_id").GetGuid() == envId);
             var decrypted = await OpenInboxItemAsync(probe, "bob", aliceAddress, aliceDirEntry, item);
             Assert.Equal(canaryCrash, decrypted);
@@ -397,6 +411,7 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
 
         // 1. Inspect every message on the NATS JetStream stream: strictly 7-UUID DeliveryBrokerJob, zero ciphertext/plaintext.
         var brokerPayloads = new List<string>();
+        var seenEnvelopeIds = new HashSet<Guid>();
         await using (var nats = new NatsClient(new NatsOpts
         {
             Url = $"nats://127.0.0.1:{state.NatsPort}",
@@ -407,17 +422,21 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         {
             var js = nats.CreateJetStreamContext();
             var stream = await js.GetStreamAsync(streamName);
+            var firstSeq = Math.Max(1UL, stream.Info.State.FirstSeq);
             var lastSeq = stream.Info.State.LastSeq;
-            Assert.True(lastSeq >= (ulong)envelopeIds.Length);
-            for (ulong seq = 1; seq <= lastSeq; seq++)
+            Assert.True(lastSeq >= firstSeq && (lastSeq - firstSeq + 1) >= (ulong)envelopeIds.Length);
+            for (ulong seq = firstSeq; seq <= lastSeq; seq++)
             {
                 var msg = await stream.GetAsync(new NATS.Client.JetStream.Models.StreamMsgGetRequest { Seq = seq });
                 var raw = msg.Message.Data;
                 Assert.True(DeliveryBrokerJob.TryParse(raw.Span, out var job));
                 Assert.NotNull(job);
+                seenEnvelopeIds.Add(job.EnvelopeId);
                 brokerPayloads.Add(Encoding.UTF8.GetString(raw.Span));
             }
         }
+        foreach (var expectedId in envelopeIds)
+            Assert.Contains(expectedId, seenEnvelopeIds);
 
         // 2. Inspect all 7 messaging tables + 3 identity audit tables in PostgreSQL.
         await using var owner = await OwnerAsync();
@@ -491,9 +510,9 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
             ["MessagingApi:Enabled"] = "true",
             ["MessagingApi:ConnectionString"] = state.IdentityConnection("messaging"),
             ["MessagingApi:MaximumPoolSize"] = "2",
-            ["MessagingApi:RequestsPerMinute"] = "200",
-            ["MessagingApi:ActorRequestsPerMinute"] = "100",
-            ["MessagingApi:TenantRequestsPerMinute"] = "100",
+            ["MessagingApi:RequestsPerMinute"] = "600",
+            ["MessagingApi:ActorRequestsPerMinute"] = "300",
+            ["MessagingApi:TenantRequestsPerMinute"] = "300",
             ["MessagingApi:AllowedEncryptionProfiles:0"] = CandidateProfile
         };
         return oidc.Application<Program>(settings, https: true, configure: services =>
@@ -590,7 +609,7 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
                 Assert.Equal(expectedReason, last.GetProperty("reason").GetString());
                 return;
             }
-            await Task.Delay(120);
+            await Task.Delay(250);
         }
         Assert.Equal(expectedState, last.ValueKind == JsonValueKind.Object ? last.GetProperty("state").GetString() : "<none>");
     }
@@ -609,27 +628,44 @@ public sealed class F3ExitGateAcceptanceTests(OidcFixture oidc) : IClassFixture<
         Assert.Equal(expectedReason, status.GetProperty("reason").GetString());
     }
 
-    private async Task<List<JsonElement>> DrainInboxAsync(HttpClient client, string subject, Guid tenantId, int limit)
+    private async Task<(List<JsonElement> Items, int PageCount, List<string> Cursors)> DrainInboxAsync(
+        HttpClient client, string subject, Guid tenantId, int limit, int maxPages = 20)
     {
         var results = new List<JsonElement>();
+        var cursors = new List<string>();
         var token = Token(subject, "inbox.read");
         string? cursor = null;
+        var pageCount = 0;
         do
         {
+            Assert.True(pageCount < maxPages);
+            pageCount++;
             var url = $"/v1/inbox?tenant_id={tenantId:D}&limit={limit}"
                 + (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}");
             using var resp = await SendHttpAsync(client, HttpMethod.Get, url, token);
             Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
             Assert.True(resp.Headers.CacheControl?.NoStore ?? false);
             var page = ParseJson(await resp.Content.ReadAsStringAsync());
-            foreach (var item in page.GetProperty("items").EnumerateArray())
+            var pageItems = page.GetProperty("items");
+            Assert.True(pageItems.GetArrayLength() <= limit);
+            foreach (var item in pageItems.EnumerateArray())
                 results.Add(item.Clone());
-            cursor = page.GetProperty("next_cursor").ValueKind == JsonValueKind.String
-                ? page.GetProperty("next_cursor").GetString()
-                : null;
+            var nextCursor = page.GetProperty("next_cursor");
+            if (nextCursor.ValueKind == JsonValueKind.String)
+            {
+                cursor = nextCursor.GetString();
+                Assert.False(string.IsNullOrWhiteSpace(cursor));
+                Assert.DoesNotContain(cursor, cursors);
+                cursors.Add(cursor);
+            }
+            else
+            {
+                Assert.Equal(JsonValueKind.Null, nextCursor.ValueKind);
+                cursor = null;
+            }
         }
         while (cursor is not null);
-        return results;
+        return (results, pageCount, cursors);
     }
 
     private static async Task<string> OpenInboxItemAsync(
