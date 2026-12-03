@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using AMDN.Gateway;
 using AMDN.Identity.Authentication;
+using AMDN.Messaging.Envelopes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +26,10 @@ public sealed class MessagingApiConfigurationTests
     [InlineData("MessagingApi:TenantRequestsPerMinute", "0")]
     [InlineData("MessagingApi:TenantRequestsPerMinute", "11")]
     [InlineData("MessagingApi:AllowedEncryptionProfiles:0", "BAD/1")]
+    [InlineData("MessagingApi:InboxCursorKey", "too-short")]
+    [InlineData("MessagingApi:InboxCursorKey", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+    [InlineData("MessagingApi:InboxCursorRetentionSeconds", "-1")]
+    [InlineData("MessagingApi:InboxCursorRetentionSeconds", "86401")]
     [InlineData("MessagingApi:Enabled", "false")]
     [InlineData("Authentication:Oidc:Enabled", "false")]
     public async Task IncompleteOrInconsistentMessagingBindingFailsStartup(string name, string value)
@@ -76,6 +83,104 @@ public sealed class MessagingApiConfigurationTests
         Assert.True(options.Enabled);
         Assert.Empty(options.AllowedEncryptionProfiles);
         await app.StopAsync();
+    }
+
+    [Fact]
+    public async Task ExplicitCursorKeyAndRetentionValidateAndDisabledRejectsCursorSettings()
+    {
+        var validKey = MessageSubmissionParser.EncodeBase64Url(RandomNumberGenerator.GetBytes(32));
+        var enabledBuilder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
+        enabledBuilder.Logging.ClearProviders();
+        var enabledConfig = ValidConfig();
+        enabledConfig["MessagingApi:InboxCursorKey"] = validKey;
+        enabledConfig["MessagingApi:InboxCursorRetentionSeconds"] = "120";
+        enabledBuilder.Configuration.AddInMemoryCollection(enabledConfig);
+        enabledBuilder.Services.AddAmdnIdentityAuthentication(enabledBuilder.Configuration);
+        MessagingHttp.Configure(enabledBuilder);
+        await using (var app = enabledBuilder.Build())
+        {
+            await app.StartAsync();
+            var opts = app.Services.GetRequiredService<IOptions<MessagingApiSettings>>().Value;
+            Assert.Equal(validKey, opts.InboxCursorKey);
+            Assert.Equal(120, opts.InboxCursorRetentionSeconds);
+            await app.StopAsync();
+        }
+
+        foreach (var (key, value) in new[]
+        {
+            ("MessagingApi:InboxCursorKey", validKey),
+            ("MessagingApi:InboxCursorRetentionSeconds", "60")
+        })
+        {
+            var disabledBuilder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
+            disabledBuilder.Logging.ClearProviders();
+            disabledBuilder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [key] = value });
+            disabledBuilder.Services.AddAmdnIdentityAuthentication(disabledBuilder.Configuration);
+            MessagingHttp.Configure(disabledBuilder);
+            await using var app = disabledBuilder.Build();
+            Assert.NotNull(await Record.ExceptionAsync(() => app.StartAsync()));
+        }
+    }
+
+    [Fact]
+    public void InboxCursorCodecAuthenticatesTenantBindingAndRejectsTampering()
+    {
+        var key = RandomNumberGenerator.GetBytes(InboxCursorCodec.KeySizeBytes);
+        var otherKey = RandomNumberGenerator.GetBytes(InboxCursorCodec.KeySizeBytes);
+        var tenantId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var deviceId = Guid.NewGuid();
+        var deliveryId = Guid.NewGuid();
+        var issued = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
+        var expires = issued.AddMinutes(15);
+        var original = new InboxCursorToken(tenantId, userId, deviceId, 42L, deliveryId, issued, expires);
+
+        var encoded1 = InboxCursorCodec.Encode(original, key);
+        var encoded2 = InboxCursorCodec.Encode(original, key);
+        Assert.NotEqual(encoded1, encoded2); // Fresh random nonce per encode.
+        Assert.InRange(encoded1.Length, 1, InboxCursorCodec.MaximumTokenLength);
+
+        Assert.True(InboxCursorCodec.TryDecode(encoded1, key, tenantId, out var decoded));
+        Assert.Equal(original, decoded);
+
+        // Wrong tenant (AAD mismatch), wrong key, bit flip, truncation, padding, empty all fail closed.
+        Assert.False(InboxCursorCodec.TryDecode(encoded1, key, Guid.NewGuid(), out _));
+        Assert.False(InboxCursorCodec.TryDecode(encoded1, otherKey, tenantId, out _));
+        var flipped = (encoded1[10] == 'A' ? 'B' : 'A') + encoded1[1..];
+        Assert.False(InboxCursorCodec.TryDecode(flipped, key, tenantId, out _));
+        Assert.False(InboxCursorCodec.TryDecode(encoded1[..^2], key, tenantId, out _));
+        Assert.False(InboxCursorCodec.TryDecode(encoded1 + "=", key, tenantId, out _));
+        Assert.False(InboxCursorCodec.TryDecode("", key, tenantId, out _));
+
+        // Key decoder enforces exact 32-byte canonical base64url.
+        var validKeyStr = MessageSubmissionParser.EncodeBase64Url(key);
+        Assert.True(InboxCursorCodec.TryDecodeKey(validKeyStr, out var decodedKey));
+        Assert.Equal(key, decodedKey);
+        Assert.False(InboxCursorCodec.TryDecodeKey(MessageSubmissionParser.EncodeBase64Url(RandomNumberGenerator.GetBytes(16)), out _));
+        Assert.False(InboxCursorCodec.TryDecodeKey(validKeyStr + "=", out _));
+    }
+
+    [Fact]
+    public void DeviceAckParserEnforcesStrictClosedCanonicalSchema()
+    {
+        var deviceId = Guid.NewGuid();
+        var validJson = $"{{\"device_id\":\"{deviceId:D}\",\"receipt_kind\":\"device_stored\"}}";
+        var validBytes = Encoding.UTF8.GetBytes(validJson);
+        Assert.True(DeviceAckParser.TryParse(validBytes, out var parsed));
+        Assert.Equal(deviceId, parsed!.DeviceId);
+        Assert.Equal("device_stored", parsed.ReceiptKind);
+
+        Assert.False(DeviceAckParser.TryParse([], out _));
+        Assert.False(DeviceAckParser.TryParse(new byte[DeviceAckParser.MaximumBodyBytes + 1], out _));
+        Assert.False(DeviceAckParser.TryParse(new byte[] { 0xEF, 0xBB, 0xBF }.Concat(validBytes).ToArray(), out _));
+        Assert.False(DeviceAckParser.TryParse(Encoding.UTF8.GetBytes($"{{\"device_id\":\"{deviceId:D}\",\"receipt_kind\":\"read\"}}"), out _));
+        Assert.False(DeviceAckParser.TryParse(Encoding.UTF8.GetBytes($"{{\"device_id\":\"{deviceId.ToString("D").ToUpperInvariant()}\",\"receipt_kind\":\"device_stored\"}}"), out _));
+        Assert.False(DeviceAckParser.TryParse(Encoding.UTF8.GetBytes($"{{\"device_id\":\"{Guid.Empty:D}\",\"receipt_kind\":\"device_stored\"}}"), out _));
+        Assert.False(DeviceAckParser.TryParse(Encoding.UTF8.GetBytes($"{{\"device_id\":\"{deviceId:D}\",\"receipt_kind\":\"device_stored\",\"extra\":1}}"), out _));
+        Assert.False(DeviceAckParser.TryParse(Encoding.UTF8.GetBytes($"{{\"device_id\":\"{deviceId:D}\",\"device_id\":\"{deviceId:D}\",\"receipt_kind\":\"device_stored\"}}"), out _));
+        Assert.False(DeviceAckParser.TryParse(Encoding.UTF8.GetBytes($"{{\"device_id\":\"{deviceId:D}\"}}"), out _));
+        Assert.False(DeviceAckParser.TryParse(Encoding.UTF8.GetBytes($"{{\"device_id\":\"{deviceId:D}\",\"receipt_kind\":\"device_stored\",}}"), out _));
+        Assert.False(DeviceAckParser.TryParse(new byte[] { 0x7B, 0xFF, 0x7D }, out _));
     }
 
     private static Dictionary<string, string?> ValidConfig() => new()

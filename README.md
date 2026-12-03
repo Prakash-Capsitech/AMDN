@@ -55,8 +55,12 @@ in `src/Workers` (disabled by default; ciphertext-free JetStream jobs and
 idempotent inbox delivery). F3.3 adds
 [device acknowledgment, post-lock expiry races and the opt-in expiry sweep worker](docs/security/delivery-ack-and-expiry.md)
 (migration 012: `amdn_messaging.acknowledge_delivery`, `amdn_delivery.expire_due_deliveries`,
-`DeliveryReceiptProjection` and `ExpirySweepWorker`).
-Full enrollment UI, key-binding ceremonies, policy-mutation APIs, inbox/ack HTTP routes, production encryption, a complete web application and
+`DeliveryReceiptProjection` and `ExpirySweepWorker`), and F3.4 adds
+[opt-in inbox and device acknowledgment HTTP](docs/security/inbox-and-ack-http.md)
+(migration 013 committed-visibility pagination, AES-256-GCM bound cursors with
+`410 cursor_expired`, and default-disabled Gateway routes `GET /v1/inbox` and
+`POST /v1/deliveries/{id}/ack`).
+Full enrollment UI, key-binding ceremonies, policy-mutation APIs, two-tenant F3 exit-gate acceptance, production encryption, a complete web application and
 production deployment are not implemented.
 The isolated synthetic [MLS experiment](clients/crypto/README.md) (`spike.mjs`) runs in Node and
 Chrome alongside the F2.5 candidate client adapter (`mls-adapter.mjs`); neither is approved for production encryption. The separate

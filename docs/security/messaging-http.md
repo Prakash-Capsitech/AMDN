@@ -51,7 +51,9 @@ they fall through to Gateway's unmapped `404` fallback.
   `amdn_messaging.authorize_action(tenant, issuer, subject, action)` owned by
   `amdn_messaging_executor` (expanding [MessagingDatabase.cs](../../src/Infrastructure/Messaging/MessagingDatabase.cs)'s
   verified function allowlist from 3 to 4; [F3.3](delivery-ack-and-expiry.md)
-  expands the allowlist to 5 and adds `inbox.read`/`delivery.ack`). Each handler runs preflight
+  expands the allowlist to 5 and adds `inbox.read`/`delivery.ack`, and
+  [F3.4](inbox-and-ack-http.md) expands it to 6 with `read_inbox` and maps
+  `GET /v1/inbox` and `POST /v1/deliveries/{id}/ack`). Each handler runs preflight
   authorization **before** charging `TenantRequestsPerMinute` or buffering a
   256 KiB submission body, preventing cross-tenant callers from exhausting
   another tenant's budget. Every persistence call still reauthorizes atomically.

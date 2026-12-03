@@ -24,6 +24,8 @@ public sealed record DeliveryAckOutcome(
     bool Duplicate = false,
     string? Reason = null);
 
+public sealed record InboxReadOutcome(int StatusCode, InboxPageProjection? Page = null);
+
 // Messaging persistence bridge over the execute-only amdn_messaging_app pool.
 // Gateway maps HTTP routes over this store only when MessagingApi is explicitly enabled.
 public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
@@ -256,6 +258,65 @@ public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
         };
     }
 
+    public async Task<InboxReadOutcome> ReadInboxAsync(
+        ClaimsPrincipal caller,
+        Guid selectedTenant,
+        int limit,
+        string? cursor,
+        ReadOnlyMemory<byte> cursorKey,
+        TimeSpan cursorRetention,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        if (cursorKey.Length != InboxCursorCodec.KeySizeBytes)
+            throw new ArgumentException("Inbox cursor key must be exactly 32 bytes.", nameof(cursorKey));
+        if (cursorRetention <= TimeSpan.Zero || cursorRetention > TimeSpan.FromHours(24))
+            throw new ArgumentOutOfRangeException(nameof(cursorRetention));
+
+        var subject = VerifiedExternalSubject.FromPrincipal(caller);
+        if (subject is null) return new InboxReadOutcome(401);
+        if (selectedTenant == Guid.Empty || limit is < 1 or > 100)
+            return new InboxReadOutcome(400);
+
+        InboxCursorToken? parsedCursor = null;
+        if (cursor is not null)
+        {
+            if (!InboxCursorCodec.TryDecode(cursor, cursorKey.Span, selectedTenant, out parsedCursor) || parsedCursor is null)
+                return new InboxReadOutcome(400);
+        }
+
+        using var document = await ExecuteFunctionAsync(
+            """
+            SELECT amdn_messaging.read_inbox(
+              @tenant,@issuer,@subject,@limit,
+              @expected_user,@expected_device,@after_seq,@after_delivery,@cursor_expires)::text
+            """,
+            command =>
+            {
+                command.Parameters.AddWithValue("tenant", selectedTenant);
+                command.Parameters.AddWithValue("issuer", subject.Issuer);
+                command.Parameters.AddWithValue("subject", subject.Subject);
+                command.Parameters.AddWithValue("limit", limit);
+                command.Parameters.Add("expected_user", NpgsqlDbType.Uuid).Value = parsedCursor is null ? DBNull.Value : parsedCursor.UserId;
+                command.Parameters.Add("expected_device", NpgsqlDbType.Uuid).Value = parsedCursor is null ? DBNull.Value : parsedCursor.DeviceId;
+                command.Parameters.Add("after_seq", NpgsqlDbType.Bigint).Value = parsedCursor is null ? DBNull.Value : parsedCursor.AfterVisibilitySeq;
+                command.Parameters.Add("after_delivery", NpgsqlDbType.Uuid).Value = parsedCursor is null ? DBNull.Value : parsedCursor.AfterDeliveryId;
+                command.Parameters.Add("cursor_expires", NpgsqlDbType.TimestampTz).Value = parsedCursor is null ? DBNull.Value : parsedCursor.ExpiresAt.ToUniversalTime();
+            },
+            cancellationToken);
+
+        var root = document.RootElement;
+        return root.GetProperty("outcome").GetString() switch
+        {
+            "ok" => BuildInboxOutcome(root, selectedTenant, parsedCursor, cursorKey.Span, cursorRetention),
+            "invalid_request" => new InboxReadOutcome(400),
+            "forbidden" => new InboxReadOutcome(403),
+            "not_found" => new InboxReadOutcome(404),
+            "cursor_expired" => new InboxReadOutcome(410),
+            _ => throw new InvalidOperationException("Unexpected inbox read outcome.")
+        };
+    }
+
     public static bool IsValidIdempotencyKey(string? value)
     {
         if (string.IsNullOrEmpty(value) || value.Length is < 16 or > 128) return false;
@@ -311,6 +372,74 @@ public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
             profile,
             MessageSubmissionParser.EncodeBase64Url(publicKeyBytes));
         return new DirectoryResolutionOutcome(200, projection);
+    }
+
+    private static InboxReadOutcome BuildInboxOutcome(
+        JsonElement root,
+        Guid tenantId,
+        InboxCursorToken? previousCursor,
+        ReadOnlySpan<byte> cursorKey,
+        TimeSpan cursorRetention)
+    {
+        var items = new List<InboxItemProjection>();
+        foreach (var item in root.GetProperty("items").EnumerateArray())
+        {
+            var recipientDeviceId = item.GetProperty("recipient_device_id").GetGuid();
+            var recipientKeyId = item.GetProperty("recipient_key_id").GetGuid();
+            var ciphertextBytes = Convert.FromHexString(item.GetProperty("ciphertext_hex").GetString()!);
+            var sender = new EnvelopeSender(
+                item.GetProperty("sender_tenant_id").GetGuid(),
+                item.GetProperty("sender_user_id").GetGuid(),
+                item.GetProperty("sender_postman_id").GetGuid(),
+                item.GetProperty("sender_device_id").GetGuid(),
+                item.GetProperty("sender_key_id").GetGuid());
+            var recipient = new RecipientSnapshot(
+                item.GetProperty("recipient_address").GetString()!,
+                recipientDeviceId,
+                recipientKeyId);
+            var envelope = new InboxEnvelopeProjection(
+                item.GetProperty("envelope_id").GetGuid(),
+                sender,
+                item.GetProperty("envelope_version").GetString()!,
+                item.GetProperty("client_message_id").GetGuid(),
+                item.GetProperty("conversation_id").GetGuid(),
+                recipient,
+                ParseTimestamp(item.GetProperty("client_created_at").GetString()!),
+                ParseTimestamp(item.GetProperty("expires_at").GetString()!),
+                item.GetProperty("content_type").GetString()!,
+                item.GetProperty("encryption_profile").GetString()!,
+                MessageSubmissionParser.EncodeBase64Url(ciphertextBytes),
+                ParseTimestamp(item.GetProperty("accepted_at").GetString()!));
+            items.Add(new InboxItemProjection(
+                item.GetProperty("delivery_id").GetGuid(),
+                recipientDeviceId,
+                recipientKeyId,
+                ParseState(item.GetProperty("state").GetString()!),
+                item.GetProperty("state_version").GetInt64(),
+                envelope));
+        }
+
+        string? nextCursor = null;
+        if (root.GetProperty("has_more").GetBoolean())
+        {
+            var userId = root.GetProperty("user_id").GetGuid();
+            var deviceId = root.GetProperty("device_id").GetGuid();
+            var serverTime = ParseTimestamp(root.GetProperty("server_time").GetString()!);
+            var lastSeq = root.GetProperty("last_visibility_seq").GetInt64();
+            var lastDeliveryId = root.GetProperty("last_delivery_id").GetGuid();
+            var maxExpires = serverTime + cursorRetention;
+            var expiresAt = previousCursor is not null && previousCursor.ExpiresAt < maxExpires
+                ? previousCursor.ExpiresAt
+                : maxExpires;
+            var issuedAt = previousCursor is not null ? previousCursor.IssuedAt : serverTime;
+            // Ensure expiresAt > issuedAt even if clock skewed slightly backward.
+            if (expiresAt <= issuedAt) expiresAt = issuedAt.AddMilliseconds(1);
+            nextCursor = InboxCursorCodec.Encode(
+                new InboxCursorToken(tenantId, userId, deviceId, lastSeq, lastDeliveryId, issuedAt, expiresAt),
+                cursorKey);
+        }
+
+        return new InboxReadOutcome(200, new InboxPageProjection(items, nextCursor));
     }
 
     private static DateTimeOffset ParseTimestamp(string value) =>

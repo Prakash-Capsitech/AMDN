@@ -24,6 +24,7 @@ public static class IdentityProblem
             403 => "forbidden",
             404 => "not_found",
             409 => "conflict",
+            410 => "cursor_expired",
             413 => "payload_too_large",
             415 => "unsupported_media_type",
             429 => "rate_limited",
