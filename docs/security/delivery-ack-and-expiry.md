@@ -63,16 +63,21 @@ of the ciphertext envelope; it **never** means decryption, reading or backup.
   `amdn_delivery_executor`, executable by `amdn_delivery_worker` and
   `amdn_identity_owner`) delegates to owner-defined
   `amdn_delivery.sweep_due_expiries`:
-  - **Pass 1** selects due `INBOX_STORED` rows (`expires_at <= clock_timestamp()`)
-    with `FOR UPDATE SKIP LOCKED` on `inbox_deliveries` **first**, rechecks
-    post-lock server time, transitions `inbox_deliveries` to `EXPIRED`, and
-    locks/transitions the sender `envelopes` row **second** — matching
-    `acknowledge_delivery`'s lock order (`inbox_deliveries` -> `envelopes`) to
-    prevent AB-BA deadlocks.
-  - **Pass 2** selects due pre-inbox `ACCEPTED` / `QUEUED` rows on `envelopes`
-    with `FOR UPDATE SKIP LOCKED`, rechecks post-lock server time, and
-    transitions them to `EXPIRED` (`reason = 'expired'`) without touching
-    `inbox_deliveries`, `DEVICE_ACKED` or `FAILED`.
+  - **Pass 1** captures a pass cutoff `v_cutoff := clock_timestamp()` so the
+    `inbox_deliveries_expiring` partial index bounds the scan
+    (`expires_at <= v_cutoff`), locks due `INBOX_STORED` rows with
+    `FOR UPDATE SKIP LOCKED` on `inbox_deliveries` **first**, rechecks
+    post-lock server time (`clock_timestamp()`), transitions `inbox_deliveries`
+    to `EXPIRED`, and locks/transitions the sender `envelopes` row **second** —
+    matching `acknowledge_delivery`'s lock order (`inbox_deliveries` ->
+    `envelopes`) to prevent AB-BA deadlocks.
+  - **Pass 2** captures a pass cutoff `v_cutoff := clock_timestamp()` so the
+    `envelopes_expiring` partial index bounds the scan (`expires_at <= v_cutoff`),
+    locks due pre-inbox `ACCEPTED` / `QUEUED` rows on `envelopes` with
+    `FOR UPDATE SKIP LOCKED`, rechecks post-lock server time
+    (`clock_timestamp()`), and transitions them to `EXPIRED`
+    (`reason = 'expired'`) without touching `inbox_deliveries`, `DEVICE_ACKED`
+    or `FAILED`.
 - Partial indexes `inbox_deliveries_expiring` and `envelopes_expiring` keep
   sweeps bounded to non-terminal rows.
 - [ExpirySweepWorker](../../src/Workers/ExpirySweepWorker.cs) /

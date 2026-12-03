@@ -51,8 +51,10 @@ F2.2 adds pure-domain [envelope validation](docs/security/envelope-validation.md
 tested under `make verify`. Migration 009 adds
 [encrypted message persistence and transactional outbox](docs/security/messaging-persistence.md),
 and migration 010 adds the [opt-in messaging HTTP boundary](docs/security/messaging-http.md)
-and its preflight function; apply 010 before enabling MessagingApi (the guarded
-pool requires all four execute-only entries), tested across `make verify` and
+and its preflight function; apply all pending migrations through 012 (see
+[applying migrations](docs/security/identity-persistence.md#applying-migrations))
+before enabling MessagingApi or DeliveryWorkers (each guarded pool requires all
+five execute-only entries), tested across `make verify` and
 `make harness-test`.
 PDF exports are ignored; retain source documents and do not commit generated PDFs.
 
