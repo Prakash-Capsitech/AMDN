@@ -213,6 +213,75 @@ public sealed record DeliveryReceiptProjection
     }
 }
 
+// Validated AckRequest payload matching OpenAPI AckRequest.
+public sealed record DeviceAckRequest
+{
+    public Guid DeviceId { get; }
+    public string ReceiptKind { get; }
+
+    public DeviceAckRequest(Guid deviceId, string receiptKind)
+    {
+        if (deviceId == Guid.Empty) throw new ArgumentException("Device ID must be non-empty.", nameof(deviceId));
+        if (!string.Equals(receiptKind, DeliveryReceiptProjection.DeviceStoredKind, StringComparison.Ordinal))
+            throw new ArgumentException("Receipt kind must be 'device_stored'.", nameof(receiptKind));
+        DeviceId = deviceId;
+        ReceiptKind = receiptKind;
+    }
+}
+
+// Sealed envelope view embedded in OpenAPI InboxItem (matching OpenAPI Envelope schema).
+public sealed record InboxEnvelopeProjection(
+    Guid EnvelopeId,
+    EnvelopeSender Sender,
+    string Version,
+    Guid ClientMessageId,
+    Guid ConversationId,
+    RecipientSnapshot Recipient,
+    DateTimeOffset ClientCreatedAt,
+    DateTimeOffset ExpiresAt,
+    string ContentType,
+    string EncryptionProfile,
+    string CiphertextBase64Url,
+    DateTimeOffset AcceptedAt);
+
+// Recipient inbox item matching OpenAPI InboxItem schema (INBOX_STORED or DEVICE_ACKED only).
+public sealed record InboxItemProjection
+{
+    public Guid DeliveryId { get; }
+    public Guid RecipientDeviceId { get; }
+    public Guid RecipientKeyId { get; }
+    public DeliveryState State { get; }
+    public long StateVersion { get; }
+    public InboxEnvelopeProjection Envelope { get; }
+
+    public InboxItemProjection(
+        Guid deliveryId,
+        Guid recipientDeviceId,
+        Guid recipientKeyId,
+        DeliveryState state,
+        long stateVersion,
+        InboxEnvelopeProjection envelope)
+    {
+        if (deliveryId == Guid.Empty) throw new ArgumentException("Delivery ID must be non-empty.", nameof(deliveryId));
+        if (recipientDeviceId == Guid.Empty) throw new ArgumentException("Recipient device ID must be non-empty.", nameof(recipientDeviceId));
+        if (recipientKeyId == Guid.Empty) throw new ArgumentException("Recipient key ID must be non-empty.", nameof(recipientKeyId));
+        if (state is not (DeliveryState.InboxStored or DeliveryState.DeviceAcked))
+            throw new ArgumentException("Inbox items must be INBOX_STORED or DEVICE_ACKED.", nameof(state));
+        if (stateVersion is < 1 or > 9007199254740991) throw new ArgumentOutOfRangeException(nameof(stateVersion));
+        ArgumentNullException.ThrowIfNull(envelope);
+
+        DeliveryId = deliveryId;
+        RecipientDeviceId = recipientDeviceId;
+        RecipientKeyId = recipientKeyId;
+        State = state;
+        StateVersion = stateVersion;
+        Envelope = envelope;
+    }
+}
+
+// Recipient inbox page matching OpenAPI InboxPage schema.
+public sealed record InboxPageProjection(IReadOnlyList<InboxItemProjection> Items, string? NextCursor);
+
 public sealed record EnvelopeValidationResult(EnvelopeValidationError Error, ValidatedMessageSubmission? Submission = null)
 {
     public bool IsValid => Error == EnvelopeValidationError.None && Submission is not null;

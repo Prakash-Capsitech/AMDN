@@ -67,15 +67,17 @@ ownership:
   `amdn_messaging` only (no `USAGE` on `amdn_identity`, `amdn_enrollment` or
   `amdn_delivery`),
   no table/column privileges in any schema, no `CREATE` privileges, and
-  `EXECUTE` exclusively on five `SECURITY DEFINER` entry functions owned by
+  `EXECUTE` exclusively on six `SECURITY DEFINER` entry functions owned by
   `amdn_messaging_executor` (three from migration 009, the transport preflight
-  from [migration 010](messaging-http.md), and device acknowledgment from
-  [migration 012](delivery-ack-and-expiry.md)):
+  from [migration 010](messaging-http.md), device acknowledgment from
+  [migration 012](delivery-ack-and-expiry.md), and inbox pagination from
+  [migration 013](inbox-and-ack-http.md)):
   1. `amdn_messaging.submit_message(...)`
   2. `amdn_messaging.read_message_status(...)`
   3. `amdn_messaging.resolve_directory(...)`
   4. `amdn_messaging.authorize_action(...)` ([F2.4](messaging-http.md))
   5. `amdn_messaging.acknowledge_delivery(...)` ([F3.3](delivery-ack-and-expiry.md))
+  6. `amdn_messaging.read_inbox(...)` ([F3.4](inbox-and-ack-http.md))
 - **`amdn_messaging_executor`** (non-owner, non-`BYPASSRLS` definer role): runs
   under forced RLS (`executor_scope` on `amdn_messaging.*`) with no direct
   table or column privileges on `amdn_identity.*`. It calls the narrow
@@ -85,9 +87,10 @@ ownership:
   sender's active device and messaging key (`FOR SHARE`), and
   `amdn_messaging.resolve_recipient_snapshot` for exact-address active
   `receive_enabled` recipient snapshots (`FOR SHARE`), preventing directory
-  enumeration or cross-tenant table scans (plus F3.3 recipient-ack helpers and
-  forced-RLS `inbox_deliveries`/`delivery_receipts` access; see
-  [F3.3](delivery-ack-and-expiry.md)).
+  enumeration or cross-tenant table scans (plus F3.3/F3.4 recipient-ack and
+  inbox-read helpers and forced-RLS `inbox_deliveries`/`delivery_receipts`
+  access; see [F3.3](delivery-ack-and-expiry.md) and
+  [F3.4](inbox-and-ack-http.md)).
 
 In `submit_message`, locking the sender's active `message.send` grant
 `FOR UPDATE` serializes concurrent retries and grant revocation,

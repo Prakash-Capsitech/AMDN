@@ -792,7 +792,7 @@
       "get": {
         "operationId": "getInbox",
         "summary": "getInbox",
-        "description": "Proposed contract only; this endpoint is not implemented.",
+        "description": "Proposed F3.4 contract; Gateway implements this route only with explicit MessagingApi configuration (disabled by default). See ../../README.md and ../security/inbox-and-ack-http.md for current implementation status and remaining gates.",
         "x-required-scope": "inbox.read",
         "x-authorization": "Own active membership and addressed device; cursor bound to the same view.",
         "x-idempotency": "Safe query",
@@ -844,7 +844,7 @@
       "post": {
         "operationId": "acknowledgeDelivery",
         "summary": "acknowledgeDelivery",
-        "description": "Proposed contract only; this endpoint is not implemented.",
+        "description": "Proposed F3.4 contract; Gateway implements this route only with explicit MessagingApi configuration (disabled by default). See ../../README.md and ../security/inbox-and-ack-http.md for current implementation status and remaining gates.",
         "x-required-scope": "delivery.ack",
         "x-authorization": "Active credential matches exact recipient user/tenant/device/key lifecycle; conditional state and server-expiry decision.",
         "x-idempotency": "Naturally idempotent by delivery and receipt kind for the same still-authorized device",

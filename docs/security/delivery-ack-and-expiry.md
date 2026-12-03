@@ -10,8 +10,9 @@ the opt-in expiry sweep worker across migration
 [DeliveryDatabase.cs](../../src/Infrastructure/Messaging/DeliveryDatabase.cs),
 [DeliveryStore.cs](../../src/Infrastructure/Messaging/DeliveryStore.cs) and
 [ExpirySweepWorker.cs](../../src/Workers/ExpirySweepWorker.cs). Applied
-migrations `001`–`011` remain byte-for-byte unchanged. Gateway inbox/ack HTTP
-routes remain pending in F3.4.
+migrations `001`–`011` remain byte-for-byte unchanged. See
+[F3.4 inbox and ack HTTP](inbox-and-ack-http.md) for the opt-in Gateway inbox
+and ack routes.
 
 `DEVICE_ACKED` means the addressed active device claims durable sealed storage
 of the ciphertext envelope; it **never** means decryption, reading or backup.
@@ -86,8 +87,9 @@ of the ciphertext envelope; it **never** means decryption, reading or backup.
   `DeliveryWorkers:Enabled = true` (disabled by default) and runs independently
   of broker availability.
 - [MessagingDatabase.Pool](../../src/Infrastructure/Messaging/MessagingDatabase.cs)
+  (expanded to its 6-function allowlist in [F3.4](inbox-and-ack-http.md))
   and [DeliveryDatabase.Pool](../../src/Infrastructure/Messaging/DeliveryDatabase.cs)
-  each enforce their exact 5-function execute-only allowlists; workers have no
+  (exact 5-function allowlist) enforce their execute-only allowlists; workers have no
   permission to invoke `acknowledge_delivery` or produce `DEVICE_ACKED`.
 
 ## Evidence and remaining work
@@ -112,8 +114,9 @@ of the ciphertext envelope; it **never** means decryption, reading or backup.
     on already-expired envelopes, concurrent ack + expiry sweep deadlock freedom,
     and strict role/function privilege isolation.
 
-See the [F3 plan](../plan/f3.md) for remaining work: F3.4 opt-in Gateway
-`GET /v1/inbox` and `POST /v1/deliveries/{id}/ack` routes, F3.5 two-tenant F3
+See [F3.4 inbox and ack HTTP](inbox-and-ack-http.md) for the opt-in Gateway
+`GET /v1/inbox` and `POST /v1/deliveries/{id}/ack` routes, and the
+[F3 plan](../plan/f3.md) for remaining work: F3.5 two-tenant F3
 exit-gate acceptance, key-binding ceremonies, Proposed
 [ADRs](../adr/README.md), E01–E06, A01–A07,
 [P01–P03](../../tests/Harness/README.md#evidence-and-scope) and

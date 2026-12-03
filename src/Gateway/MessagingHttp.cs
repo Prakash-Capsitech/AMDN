@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using AMDN.Identity.Authentication;
@@ -22,6 +23,10 @@ public sealed class MessagingApiSettings
     public int TenantRequestsPerMinute { get; set; }
     // Explicit opt-in encryption profile allowlist; empty (fail-closed) by default.
     public string[] AllowedEncryptionProfiles { get; set; } = [];
+    // Optional canonical base64url 32-byte AES-256-GCM key for inbox cursors; generated per process if omitted.
+    public string InboxCursorKey { get; set; } = "";
+    // Cursor retention window in seconds (1..86400; 0 defaults to 900 when enabled, must be 0 when disabled).
+    public int InboxCursorRetentionSeconds { get; set; }
 }
 
 public static class MessagingHttp
@@ -29,6 +34,8 @@ public static class MessagingHttp
     private const string SendScope = "message.send";
     private const string StatusScope = "message.status";
     private const string DirectoryScope = "directory.resolve";
+    private const string InboxReadScope = "inbox.read";
+    private const string DeliveryAckScope = "delivery.ack";
     private sealed class Endpoint;
 
     public static void Configure(WebApplicationBuilder builder)
@@ -36,12 +43,12 @@ public static class MessagingHttp
         builder.Services.AddOptions<MessagingApiSettings>()
             .Bind(builder.Configuration.GetSection("MessagingApi"), options => options.ErrorOnUnknownConfiguration = true)
             .Validate(settings => Valid(settings, builder.Configuration),
-                "Messaging API requires enabled OIDC, a separate execute-only database connection, bounded budgets and valid unique encryption profile syntax.")
+                "Messaging API requires enabled OIDC, a separate execute-only database connection, bounded budgets, valid unique encryption profile syntax and valid optional inbox cursor settings.")
             .ValidateOnStart();
         builder.Services.AddSingleton<MessagingHttpRuntime>();
         builder.Services.AddAuthorization(options =>
         {
-            foreach (var scope in new[] { SendScope, StatusScope, DirectoryScope })
+            foreach (var scope in new[] { SendScope, StatusScope, DirectoryScope, InboxReadScope, DeliveryAckScope })
             {
                 options.AddPolicy(scope, policy => policy.AddAuthenticationSchemes(IdentityAuthentication.Scheme)
                     .RequireAuthenticatedUser()
@@ -59,7 +66,9 @@ public static class MessagingHttp
                 && settings.RequestsPerMinute == 0
                 && settings.ActorRequestsPerMinute == 0
                 && settings.TenantRequestsPerMinute == 0
-                && (settings.AllowedEncryptionProfiles is null || settings.AllowedEncryptionProfiles.Length == 0);
+                && (settings.AllowedEncryptionProfiles is null || settings.AllowedEncryptionProfiles.Length == 0)
+                && settings.InboxCursorKey.Length == 0
+                && settings.InboxCursorRetentionSeconds == 0;
         }
 
         if (!configuration.GetValue<bool>("Authentication:Oidc:Enabled")
@@ -68,7 +77,9 @@ public static class MessagingHttp
             || settings.RequestsPerMinute is < 1 or > 10000
             || settings.ActorRequestsPerMinute < 1 || settings.ActorRequestsPerMinute > settings.RequestsPerMinute
             || settings.TenantRequestsPerMinute < 1 || settings.TenantRequestsPerMinute > settings.RequestsPerMinute
-            || settings.AllowedEncryptionProfiles is null)
+            || settings.AllowedEncryptionProfiles is null
+            || settings.InboxCursorRetentionSeconds is < 0 or > 86400
+            || (settings.InboxCursorKey.Length != 0 && !InboxCursorCodec.TryDecodeKey(settings.InboxCursorKey, out _)))
         {
             return false;
         }
@@ -143,6 +154,16 @@ public static class MessagingHttp
             .WithMetadata(new Endpoint())
             .RequireAuthorization(DirectoryScope)
             .DisableRateLimiting();
+
+        app.MapGet("/v1/inbox", HandleInbox)
+            .WithMetadata(new Endpoint())
+            .RequireAuthorization(InboxReadScope)
+            .DisableRateLimiting();
+
+        app.MapPost("/v1/deliveries/{id}/ack", HandleAck)
+            .WithMetadata(new Endpoint())
+            .RequireAuthorization(DeliveryAckScope)
+            .DisableRateLimiting();
     }
 
     private static async Task<IResult> HandleSubmit(HttpContext context, MessagingHttpRuntime runtime)
@@ -158,7 +179,8 @@ public static class MessagingHttp
         using var tenantLease = runtime.Tenants.AttemptAcquire(tenant);
         if (!tenantLease.IsAcquired) return IdentityProblem.Create(context, 429);
 
-        var (bytes, bodyError) = await ReadBoundedJsonBodyAsync(context.Request, context.RequestAborted);
+        var (bytes, bodyError) = await ReadBoundedJsonBodyAsync(
+            context.Request, EnvelopeValidationPolicy.ContractMaximumBodyBytes, context.RequestAborted);
         if (bodyError != 0) return IdentityProblem.Create(context, bodyError);
 
         var outcome = await runtime.Store.SubmitAsync(context.User, tenant, idempotencyKey, bytes, runtime.Policy, context.RequestAborted);
@@ -243,6 +265,156 @@ public static class MessagingHttp
         });
     }
 
+    private static async Task<IResult> HandleInbox(HttpContext context, MessagingHttpRuntime runtime)
+    {
+        if (!TryParseInboxQuery(context.Request, out var tenant, out var limit, out var cursor))
+            return IdentityProblem.Create(context, 400);
+
+        var authStatus = await runtime.Store.AuthorizeActionAsync(context.User, tenant, InboxReadScope, context.RequestAborted);
+        if (authStatus != 200) return IdentityProblem.Create(context, authStatus);
+
+        using var tenantLease = runtime.Tenants.AttemptAcquire(tenant);
+        if (!tenantLease.IsAcquired) return IdentityProblem.Create(context, 429);
+
+        var outcome = await runtime.Store.ReadInboxAsync(
+            context.User, tenant, limit, cursor, runtime.CursorKey, runtime.CursorRetention, context.RequestAborted);
+        if (outcome.StatusCode != 200 || outcome.Page is null)
+            return IdentityProblem.Create(context, outcome.StatusCode);
+
+        return Results.Json(new
+        {
+            items = outcome.Page.Items.Select(item => new
+            {
+                delivery_id = item.DeliveryId.ToString("D"),
+                recipient_device_id = item.RecipientDeviceId.ToString("D"),
+                recipient_key_id = item.RecipientKeyId.ToString("D"),
+                state = FormatState(item.State),
+                state_version = item.StateVersion,
+                envelope = new
+                {
+                    envelope_id = item.Envelope.EnvelopeId.ToString("D"),
+                    sender = new
+                    {
+                        tenant_id = item.Envelope.Sender.TenantId.ToString("D"),
+                        user_id = item.Envelope.Sender.UserId.ToString("D"),
+                        postman_id = item.Envelope.Sender.PostmanId.ToString("D"),
+                        device_id = item.Envelope.Sender.DeviceId.ToString("D"),
+                        key_id = item.Envelope.Sender.KeyId.ToString("D")
+                    },
+                    submission = new
+                    {
+                        version = item.Envelope.Version,
+                        client_message_id = item.Envelope.ClientMessageId.ToString("D"),
+                        conversation_id = item.Envelope.ConversationId.ToString("D"),
+                        recipient = new
+                        {
+                            address = item.Envelope.Recipient.NormalizedAddress,
+                            expected_device_id = item.Envelope.Recipient.ExpectedDeviceId.ToString("D"),
+                            expected_key_id = item.Envelope.Recipient.ExpectedKeyId.ToString("D")
+                        },
+                        created_at = FormatUtc(item.Envelope.ClientCreatedAt),
+                        expires_at = FormatUtc(item.Envelope.ExpiresAt),
+                        payload = new
+                        {
+                            content_type = item.Envelope.ContentType,
+                            encryption_profile = item.Envelope.EncryptionProfile,
+                            ciphertext = item.Envelope.CiphertextBase64Url
+                        }
+                    },
+                    accepted_at = FormatUtc(item.Envelope.AcceptedAt)
+                }
+            }).ToArray(),
+            next_cursor = outcome.Page.NextCursor
+        });
+    }
+
+    private static async Task<IResult> HandleAck(HttpContext context, MessagingHttpRuntime runtime)
+    {
+        if (!TrySelectTenant(context.Request, out var tenant)) return IdentityProblem.Create(context, 400);
+        if (!context.Request.RouteValues.TryGetValue("id", out var routeId)
+            || !IdentityHttp.CanonicalId(routeId as string, out var deliveryId)
+            || deliveryId == Guid.Empty)
+        {
+            return IdentityProblem.Create(context, 400);
+        }
+
+        var authStatus = await runtime.Store.AuthorizeActionAsync(context.User, tenant, DeliveryAckScope, context.RequestAborted);
+        if (authStatus != 200) return IdentityProblem.Create(context, authStatus);
+
+        using var tenantLease = runtime.Tenants.AttemptAcquire(tenant);
+        if (!tenantLease.IsAcquired) return IdentityProblem.Create(context, 429);
+
+        var (bytes, bodyError) = await ReadBoundedJsonBodyAsync(
+            context.Request, DeviceAckParser.MaximumBodyBytes, context.RequestAborted);
+        if (bodyError != 0) return IdentityProblem.Create(context, bodyError);
+
+        if (!DeviceAckParser.TryParse(bytes, out var ackRequest) || ackRequest is null)
+            return IdentityProblem.Create(context, 400);
+
+        var outcome = await runtime.Store.AcknowledgeDeliveryAsync(
+            context.User, tenant, deliveryId, ackRequest.DeviceId, ackRequest.ReceiptKind, context.RequestAborted);
+        if (outcome.StatusCode != 200 || outcome.Receipt is null)
+            return IdentityProblem.Create(context, outcome.StatusCode);
+
+        var receipt = outcome.Receipt;
+        return Results.Json(new
+        {
+            receipt_id = receipt.ReceiptId.ToString("D"),
+            delivery_id = receipt.DeliveryId.ToString("D"),
+            device_id = receipt.DeviceId.ToString("D"),
+            receipt_kind = receipt.ReceiptKind,
+            received_at = FormatUtc(receipt.ReceivedAt)
+        });
+    }
+
+    private static bool TryParseInboxQuery(HttpRequest request, out Guid tenant, out int limit, out string? cursor)
+    {
+        tenant = Guid.Empty;
+        limit = 50;
+        cursor = null;
+        var hasTenant = false;
+        var hasLimit = false;
+        var hasCursor = false;
+
+        foreach (var entry in request.Query)
+        {
+            if (entry.Value.Count != 1) return false;
+            var raw = entry.Value[0];
+            if (raw is null) return false;
+
+            switch (entry.Key)
+            {
+                case "tenant_id":
+                    if (hasTenant || !IdentityHttp.CanonicalId(raw, out tenant) || tenant == Guid.Empty) return false;
+                    hasTenant = true;
+                    break;
+                case "limit":
+                    if (hasLimit || !TryParseCanonicalLimit(raw, out limit)) return false;
+                    hasLimit = true;
+                    break;
+                case "cursor":
+                    if (hasCursor || raw.Length is < 1 or > InboxCursorCodec.MaximumTokenLength) return false;
+                    cursor = raw;
+                    hasCursor = true;
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        return hasTenant;
+    }
+
+    private static bool TryParseCanonicalLimit(string raw, out int limit)
+    {
+        limit = 0;
+        if (raw.Length is < 1 or > 3 || raw[0] == '0') return false;
+        foreach (var ch in raw)
+            if (ch is < '0' or > '9') return false;
+        return int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out limit)
+            && limit is >= 1 and <= 100;
+    }
+
     private static bool TrySelectTenant(HttpRequest request, out Guid tenant)
     {
         var selection = request.Query["tenant_id"];
@@ -254,7 +426,10 @@ public static class MessagingHttp
         return true;
     }
 
-    private static async Task<(byte[] Bytes, int Error)> ReadBoundedJsonBodyAsync(HttpRequest request, CancellationToken cancellationToken)
+    private static async Task<(byte[] Bytes, int Error)> ReadBoundedJsonBodyAsync(
+        HttpRequest request,
+        int maxBytes,
+        CancellationToken cancellationToken)
     {
         if (request.Headers.ContentEncoding.Count != 0
             || !MediaTypeHeaderValue.TryParse(request.ContentType, out var media)
@@ -267,7 +442,6 @@ public static class MessagingHttp
         if (charsets.Length > 1 || (charsets.Length == 1 && !HeaderUtilities.RemoveQuotes(charsets[0].Value).Equals("utf-8", StringComparison.OrdinalIgnoreCase)))
             return ([], 415);
 
-        const int maxBytes = EnvelopeValidationPolicy.ContractMaximumBodyBytes;
         if (request.ContentLength > maxBytes) return ([], 413);
 
         using var stream = new MemoryStream();
@@ -310,12 +484,16 @@ public static class MessagingHttp
 
 internal sealed class MessagingHttpRuntime : IDisposable, IAsyncDisposable
 {
+    private const int DefaultCursorRetentionSeconds = 900;
     internal MessagingApiSettings Settings { get; }
     internal EnvelopeValidationPolicy Policy { get; }
     internal MessagingStore Store { get; }
+    internal ReadOnlyMemory<byte> CursorKey => _cursorKey;
+    internal TimeSpan CursorRetention { get; }
     internal FixedWindowRateLimiter Global { get; }
     internal PartitionedRateLimiter<string> Actors { get; }
     internal PartitionedRateLimiter<Guid> Tenants { get; }
+    private readonly byte[] _cursorKey;
     private readonly NpgsqlDataSource _database;
     private int _disposed;
 
@@ -324,6 +502,12 @@ internal sealed class MessagingHttpRuntime : IDisposable, IAsyncDisposable
         Settings = configured.Value;
         if (!Settings.Enabled) throw new InvalidOperationException("Messaging API is disabled.");
         Policy = new EnvelopeValidationPolicy(Settings.AllowedEncryptionProfiles);
+        if (Settings.InboxCursorKey.Length == 0)
+            _cursorKey = RandomNumberGenerator.GetBytes(InboxCursorCodec.KeySizeBytes);
+        else if (!InboxCursorCodec.TryDecodeKey(Settings.InboxCursorKey, out _cursorKey))
+            throw new InvalidOperationException("Invalid inbox cursor key.");
+        CursorRetention = TimeSpan.FromSeconds(
+            Settings.InboxCursorRetentionSeconds == 0 ? DefaultCursorRetentionSeconds : Settings.InboxCursorRetentionSeconds);
         _database = MessagingDatabase.Pool(Settings.ConnectionString, Settings.MaximumPoolSize);
         Store = new MessagingStore(_database);
         Global = new(Window(Settings.RequestsPerMinute));
@@ -352,6 +536,7 @@ internal sealed class MessagingHttpRuntime : IDisposable, IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
+            CryptographicOperations.ZeroMemory(_cursorKey);
             _database.Dispose();
             DisposeBudgets();
         }
@@ -361,6 +546,7 @@ internal sealed class MessagingHttpRuntime : IDisposable, IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
+            CryptographicOperations.ZeroMemory(_cursorKey);
             await _database.DisposeAsync();
             DisposeBudgets();
         }

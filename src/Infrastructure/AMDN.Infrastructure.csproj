@@ -13,6 +13,7 @@
     <EmbeddedResource Include="Identity/Migrations/010_messaging_http.sql" LogicalName="Identity.010.sql" />
     <EmbeddedResource Include="Identity/Migrations/011_delivery_storage.sql" LogicalName="Identity.011.sql" />
     <EmbeddedResource Include="Identity/Migrations/012_ack_and_expiry.sql" LogicalName="Identity.012.sql" />
+    <EmbeddedResource Include="Identity/Migrations/013_inbox_http.sql" LogicalName="Identity.013.sql" />
     <ProjectReference Include="../Identity/AMDN.Identity.csproj" />
     <ProjectReference Include="../Postman/AMDN.Postman.csproj" />
     <ProjectReference Include="../Messaging/AMDN.Messaging.csproj" />
