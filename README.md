@@ -49,9 +49,11 @@ across two tenants (`productionApproved = false`; E01–E06 remain open). F3.1 a
 [durable delivery storage and worker execution boundary](docs/security/delivery-storage.md)
 (migration 011: `inbox_deliveries`, `processed_events`, `delivery_receipts`,
 execute-only `amdn_delivery_worker`/`amdn_delivery_executor` roles,
-`DeliveryDatabase.Pool` and `DeliveryStore`, with no running worker loop or
-inbox/ack HTTP routes yet).
-Full enrollment UI, key-binding ceremonies, policy-mutation APIs, worker delivery loops, inbox/ack HTTP routes, production encryption, a complete web application and
+`DeliveryDatabase.Pool` and `DeliveryStore`), and F3.2 adds
+[opt-in outbox relay and JetStream delivery workers](docs/security/delivery-workers.md)
+in `src/Workers` (disabled by default; ciphertext-free JetStream jobs and
+idempotent inbox delivery).
+Full enrollment UI, key-binding ceremonies, policy-mutation APIs, device acknowledgments, inbox/ack HTTP routes, production encryption, a complete web application and
 production deployment are not implemented.
 The isolated synthetic [MLS experiment](clients/crypto/README.md) (`spike.mjs`) runs in Node and
 Chrome alongside the F2.5 candidate client adapter (`mls-adapter.mjs`); neither is approved for production encryption. The separate
@@ -94,7 +96,7 @@ encryption-profile allowlist by default.
 
 The health response is process liveness only; it does not certify delivery readiness.
 The separate worker host can be started with `dotnet run --project src/Workers`.
-It has no delivery handlers yet.
+Its [delivery workers](docs/security/delivery-workers.md) remain disabled until explicitly configured.
 
 ## Repository map
 

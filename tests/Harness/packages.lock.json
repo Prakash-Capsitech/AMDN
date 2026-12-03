@@ -690,6 +690,15 @@
         "dependencies": {
           "AMDN.Infrastructure": "[1.0.0, )"
         }
+      },
+      "amdn.workers": {
+        "type": "Project",
+        "dependencies": {
+          "AMDN.Infrastructure": "[1.0.0, )",
+          "AMDN.Messaging": "[1.0.0, )",
+          "AMDN.Postman": "[1.0.0, )",
+          "NATS.Net": "[3.3.2, )"
+        }
       }
     }
   }

@@ -11,7 +11,9 @@ under `src/Infrastructure/Messaging`, and F2.4 adds default-disabled
 [F2.5 candidate client crypto acceptance](../../docs/security/f2-client-crypto-acceptance.md)
 for the candidate `ts-mls 1.6.4` adapter, and
 [F3.1 delivery storage](../../docs/security/delivery-storage.md) for migration
-011, `DeliveryDatabase` and `DeliveryStore`. Worker JetStream loops, device
-acknowledgments, inbox/ack HTTP routes and production crypto approval remain
-pending boundaries (see the [F2 plan](../../docs/plan/f2.md) and
+011, `DeliveryDatabase` and `DeliveryStore`, and
+[F3.2 delivery workers](../../docs/security/delivery-workers.md) for the opt-in
+`src/Workers` outbox relay and JetStream consumer. Device acknowledgments,
+expiry sweep workers, inbox/ack HTTP routes and production crypto approval
+remain pending boundaries (see the [F2 plan](../../docs/plan/f2.md) and
 [F3 plan](../../docs/plan/f3.md)).

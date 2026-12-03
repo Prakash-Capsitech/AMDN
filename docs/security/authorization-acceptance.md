@@ -50,12 +50,14 @@ and `MessagingApi` are disabled by default.
 
 ## Remaining boundaries and pending gates
 
-- **Worker delivery and routing authorization:** `src/Workers` remains an F0
-  host boundary without delivery, outbox or routing handlers. Worker-side
-  `delivery.dispatch`, `delivery.retry`, `message.receive`, `receipt.project`,
-  `delivery.ack` and broker-to-worker provenance checks remain pending F2–F4
-  and [P01–P02](../../tests/Harness/README.md#evidence-and-scope) after A03/O03
-  review.
+- **Worker delivery and routing authorization:** F1.5 does not exercise worker
+  delivery; [F3.1 delivery storage](delivery-storage.md) and
+  [F3.2 delivery workers](delivery-workers.md) add the opt-in `src/Workers`
+  outbox relay, JetStream consumer, provenance and recipient authority checks.
+  `receipt.project`, `delivery.ack`, inbox/ack HTTP, remaining
+  [F3 slices](../plan/f3.md) and
+  [P01–P02](../../tests/Harness/README.md#evidence-and-scope) after A03/O03
+  review remain pending.
 - **Browser and physical-device qualification:** Real Safari, physical Android
   and iOS devices, physical FIDO2 keys and Firefox replacement remain open in
   the [browser matrix](browser-enrollment-qualification.md).
