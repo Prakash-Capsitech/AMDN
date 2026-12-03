@@ -12,6 +12,6 @@
   },
   "dependencies": {
     "@noble/curves": "2.0.1",
-    "ts-mls": "1.6.4"
+    "ts-mls": "2.0.0"
   }
 }
