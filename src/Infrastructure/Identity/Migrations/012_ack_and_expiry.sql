@@ -56,8 +56,8 @@ DECLARE
   v_env amdn_messaging.envelopes;
   v_now timestamptz;
 BEGIN
-  IF NOT ((p_new_state='DEVICE_ACKED' AND p_reason='none')
-       OR (p_new_state='EXPIRED' AND p_reason='expired')) THEN
+  IF ((p_new_state='DEVICE_ACKED' AND p_reason='none')
+   OR (p_new_state='EXPIRED' AND p_reason='expired')) IS NOT TRUE THEN
     RAISE EXCEPTION 'Invalid inbox completion transition' USING ERRCODE='23514';
   END IF;
 
@@ -66,7 +66,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Authoritative envelope missing for inbox delivery' USING ERRCODE='23514';
   END IF;
-  IF NOT amdn_identity.active_context(v_env.recipient_tenant_id,v_env.recipient_user_id) THEN
+  IF amdn_identity.active_context(v_env.recipient_tenant_id,v_env.recipient_user_id) IS NOT TRUE THEN
     RAISE EXCEPTION 'Recipient context mismatch for envelope completion' USING ERRCODE='42501';
   END IF;
 
@@ -169,7 +169,7 @@ BEGIN
 
   -- Stale, different, or revoked devices and revoked keys get no authority and cannot mutate status.
   IF p_device_id<>v_del.recipient_device_id
-    OR NOT amdn_messaging.lock_recipient_device_key(p_tenant,v_ctx.user_id,v_del.recipient_device_id,v_del.recipient_key_id) THEN
+    OR amdn_messaging.lock_recipient_device_key(p_tenant,v_ctx.user_id,v_del.recipient_device_id,v_del.recipient_key_id) IS NOT TRUE THEN
     RETURN jsonb_build_object('outcome','forbidden');
   END IF;
 
@@ -249,16 +249,18 @@ DECLARE
   v_limit integer := LEAST(GREATEST(COALESCE(p_limit,1),1),100);
   v_inbox record;
   v_env amdn_messaging.envelopes;
+  v_cutoff timestamptz;
   v_now timestamptz;
   v_ts timestamptz;
   v_env_ts timestamptz;
   v_inbox_expired integer := 0;
   v_envelope_expired integer := 0;
 BEGIN
+  v_cutoff := clock_timestamp();
   FOR v_inbox IN
     SELECT tenant_id,delivery_id,sender_tenant_id,envelope_id,expires_at,state_version,updated_at
     FROM amdn_messaging.inbox_deliveries
-    WHERE state='INBOX_STORED' AND expires_at <= clock_timestamp()
+    WHERE state='INBOX_STORED' AND expires_at <= v_cutoff
     ORDER BY expires_at ASC,delivery_id ASC
     LIMIT v_limit
     FOR UPDATE SKIP LOCKED
@@ -285,10 +287,11 @@ BEGIN
   END LOOP;
 
   IF v_inbox_expired < v_limit THEN
+    v_cutoff := clock_timestamp();
     FOR v_env IN
       SELECT *
       FROM amdn_messaging.envelopes
-      WHERE current_state IN ('ACCEPTED','QUEUED') AND expires_at <= clock_timestamp()
+      WHERE current_state IN ('ACCEPTED','QUEUED') AND expires_at <= v_cutoff
       ORDER BY expires_at ASC,envelope_id ASC
       LIMIT (v_limit - v_inbox_expired)
       FOR UPDATE SKIP LOCKED

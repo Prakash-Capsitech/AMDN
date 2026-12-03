@@ -268,6 +268,20 @@ public sealed class DeliveryAckAndExpiryTests
             Assert.Equal("INBOX_STORED", await SqlAsync(owner, "SELECT current_state FROM amdn_messaging.envelopes WHERE envelope_id=@e", ("e", env1)));
             Assert.Equal("DEVICE_ACKED", await SqlAsync(owner, "SELECT current_state FROM amdn_messaging.envelopes WHERE envelope_id=@e", ("e", env2)));
             Assert.Equal("INBOX_STORED", await SqlAsync(owner, "SELECT current_state FROM amdn_messaging.envelopes WHERE envelope_id=@e", ("e", env3)));
+
+            await AssertCompleteEnvelopeErrorAsync(owner, "42501",
+                alice.Postman.TenantId, env3, "DEVICE_ACKED", "none",
+                Issuer, bob.Subject, string.Empty, string.Empty);
+            await AssertCompleteEnvelopeErrorAsync(owner, "42501",
+                alice.Postman.TenantId, env3, "DEVICE_ACKED", "none",
+                Issuer, bob.Subject, bob.Postman.TenantId.ToString("D"), string.Empty);
+            await AssertCompleteEnvelopeErrorAsync(owner, "23514",
+                alice.Postman.TenantId, env2, "DEVICE_ACKED", null,
+                Issuer, bob.Subject, bob.Postman.TenantId.ToString("D"), bob.Postman.UserId.ToString("D"));
+            await AssertCompleteEnvelopeErrorAsync(owner, "23514",
+                alice.Postman.TenantId, env3, null, "none",
+                Issuer, bob.Subject, bob.Postman.TenantId.ToString("D"), bob.Postman.UserId.ToString("D"));
+            Assert.Equal("INBOX_STORED", await SqlAsync(owner, "SELECT current_state FROM amdn_messaging.envelopes WHERE envelope_id=@e", ("e", env3)));
         }
     }
 
@@ -669,6 +683,47 @@ public sealed class DeliveryAckAndExpiryTests
     {
         var error = await Assert.ThrowsAsync<PostgresException>(() => SqlAsync(connection, sql));
         Assert.Equal("42501", error.SqlState);
+    }
+
+    private static async Task AssertCompleteEnvelopeErrorAsync(
+        NpgsqlConnection owner,
+        string expectedSqlState,
+        Guid senderTenantId,
+        Guid envelopeId,
+        string? newState,
+        string? reason,
+        string issuer,
+        string subject,
+        string tenantId,
+        string userId)
+    {
+        await using var tx = await owner.BeginTransactionAsync();
+        await using (var role = new NpgsqlCommand("SET LOCAL ROLE amdn_messaging_executor", owner, tx))
+            await role.ExecuteNonQueryAsync();
+        await using (var ctx = new NpgsqlCommand("""
+            SELECT set_config('amdn.issuer',@iss,true),
+                   set_config('amdn.subject',@sub,true),
+                   set_config('amdn.tenant_id',@t,true),
+                   set_config('amdn.user_id',@u,true)
+            """, owner, tx))
+        {
+            ctx.Parameters.AddWithValue("iss", issuer);
+            ctx.Parameters.AddWithValue("sub", subject);
+            ctx.Parameters.AddWithValue("t", tenantId);
+            ctx.Parameters.AddWithValue("u", userId);
+            await ctx.ExecuteNonQueryAsync();
+        }
+
+        await using var cmd = new NpgsqlCommand(
+            "SELECT amdn_messaging.complete_inbox_envelope_state(@t,@e,@s,@r)", owner, tx);
+        cmd.Parameters.AddWithValue("t", senderTenantId);
+        cmd.Parameters.AddWithValue("e", envelopeId);
+        cmd.Parameters.Add("s", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)newState ?? DBNull.Value;
+        cmd.Parameters.Add("r", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)reason ?? DBNull.Value;
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteScalarAsync());
+        Assert.Equal(expectedSqlState, error.SqlState);
+        await tx.RollbackAsync();
     }
 
     private static async Task AssertCheckViolationAsync(NpgsqlConnection connection, string sql, params (string Name, object Value)[] parameters)
