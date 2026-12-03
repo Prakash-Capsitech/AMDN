@@ -59,8 +59,12 @@ idempotent inbox delivery). F3.3 adds
 [opt-in inbox and device acknowledgment HTTP](docs/security/inbox-and-ack-http.md)
 (migration 013 committed-visibility pagination, AES-256-GCM bound cursors with
 `410 cursor_expired`, and default-disabled Gateway routes `GET /v1/inbox` and
-`POST /v1/deliveries/{id}/ack`).
-Full enrollment UI, key-binding ceremonies, policy-mutation APIs, two-tenant F3 exit-gate acceptance, production encryption, a complete web application and
+`POST /v1/deliveries/{id}/ack`). F3.5 adds
+[two-tenant F3 exit-gate acceptance](docs/security/f3-exit-gate-acceptance.md)
+combining `ts-mls 1.6.4`, Gateway HTTPS, opt-in `AMDN.Workers`, PostgreSQL/NATS
+`SIGKILL` recovery and zero-plaintext audits across storage, JetStream, Gateway
+and Worker logs.
+Full enrollment UI, key-binding ceremonies, policy-mutation APIs, SignalR hints, production encryption, a complete web application and
 production deployment are not implemented.
 The isolated synthetic [MLS experiment](clients/crypto/README.md) (`spike.mjs`) runs in Node and
 Chrome alongside the F2.5 candidate client adapter (`mls-adapter.mjs`); neither is approved for production encryption. The separate

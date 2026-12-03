@@ -20,6 +20,9 @@ for migration 012 locked acknowledgments, `DeliveryReceiptProjection` and
 [F3.4 inbox and ack HTTP](../../docs/security/inbox-and-ack-http.md) for
 migration 013 committed-visibility pagination, `InboxCursorCodec`,
 `DeviceAckParser` and default-disabled Gateway `GET /v1/inbox` and
-`POST /v1/deliveries/{id}/ack` routes. Two-tenant F3 exit-gate acceptance and
-production crypto approval remain pending boundaries (see the
+`POST /v1/deliveries/{id}/ack` routes, and
+[F3.5 exit-gate acceptance](../../docs/security/f3-exit-gate-acceptance.md) for
+end-to-end two-tenant `ts-mls 1.6.4`, Gateway, Workers, `SIGKILL` recovery and
+zero-plaintext verification. Production crypto approval and deployment remain
+pending boundaries (see the
 [F2 plan](../../docs/plan/f2.md) and [F3 plan](../../docs/plan/f3.md)).
