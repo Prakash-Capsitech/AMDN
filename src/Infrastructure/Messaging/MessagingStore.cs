@@ -18,6 +18,12 @@ public sealed record MessageStatusOutcome(int StatusCode, MessageStatusProjectio
 
 public sealed record DirectoryResolutionOutcome(int StatusCode, DirectoryEntryProjection? Entry = null);
 
+public sealed record DeliveryAckOutcome(
+    int StatusCode,
+    DeliveryReceiptProjection? Receipt = null,
+    bool Duplicate = false,
+    string? Reason = null);
+
 // Messaging persistence bridge over the execute-only amdn_messaging_app pool.
 // Gateway maps HTTP routes over this store only when MessagingApi is explicitly enabled.
 public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
@@ -32,7 +38,8 @@ public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
 
         var subject = VerifiedExternalSubject.FromPrincipal(caller);
         if (subject is null) return 401;
-        if (selectedTenant == Guid.Empty || action is not ("message.send" or "message.status" or "directory.resolve"))
+        if (selectedTenant == Guid.Empty
+            || action is not ("message.send" or "message.status" or "directory.resolve" or "inbox.read" or "delivery.ack"))
             return 400;
 
         using var document = await ExecuteFunctionAsync(
@@ -191,6 +198,61 @@ public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
             "forbidden" => new DirectoryResolutionOutcome(403),
             "not_found" => new DirectoryResolutionOutcome(404),
             _ => throw new InvalidOperationException("Unexpected directory resolution outcome.")
+        };
+    }
+
+    public async Task<DeliveryAckOutcome> AcknowledgeDeliveryAsync(
+        ClaimsPrincipal caller,
+        Guid selectedTenant,
+        Guid deliveryId,
+        Guid deviceId,
+        string receiptKind = DeliveryReceiptProjection.DeviceStoredKind,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+
+        var subject = VerifiedExternalSubject.FromPrincipal(caller);
+        if (subject is null) return new DeliveryAckOutcome(401);
+        if (selectedTenant == Guid.Empty || deliveryId == Guid.Empty || deviceId == Guid.Empty
+            || !string.Equals(receiptKind, DeliveryReceiptProjection.DeviceStoredKind, StringComparison.Ordinal))
+        {
+            return new DeliveryAckOutcome(400);
+        }
+
+        using var document = await ExecuteFunctionAsync(
+            "SELECT amdn_messaging.acknowledge_delivery(@tenant,@issuer,@subject,@delivery_id,@device_id,@receipt_kind)::text",
+            command =>
+            {
+                command.Parameters.AddWithValue("tenant", selectedTenant);
+                command.Parameters.AddWithValue("issuer", subject.Issuer);
+                command.Parameters.AddWithValue("subject", subject.Subject);
+                command.Parameters.AddWithValue("delivery_id", deliveryId);
+                command.Parameters.AddWithValue("device_id", deviceId);
+                command.Parameters.AddWithValue("receipt_kind", receiptKind);
+            },
+            cancellationToken);
+
+        var root = document.RootElement;
+        return root.GetProperty("outcome").GetString() switch
+        {
+            "ok" => new DeliveryAckOutcome(
+                200,
+                new DeliveryReceiptProjection(
+                    root.GetProperty("receipt_id").GetGuid(),
+                    root.GetProperty("delivery_id").GetGuid(),
+                    root.GetProperty("device_id").GetGuid(),
+                    root.GetProperty("receipt_kind").GetString()!,
+                    ParseTimestamp(root.GetProperty("received_at").GetString()!)),
+                root.TryGetProperty("duplicate", out var dup) && dup.GetBoolean()),
+            "invalid_request" => new DeliveryAckOutcome(400),
+            "forbidden" => new DeliveryAckOutcome(403),
+            "not_found" => new DeliveryAckOutcome(404),
+            "conflict" => new DeliveryAckOutcome(
+                409,
+                Reason: root.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String
+                    ? reason.GetString()
+                    : null),
+            _ => throw new InvalidOperationException("Unexpected delivery acknowledgment outcome.")
         };
     }
 

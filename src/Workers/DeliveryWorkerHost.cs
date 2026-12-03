@@ -28,8 +28,10 @@ public static class DeliveryWorkerHost
         builder.Services.AddSingleton<DeliveryWorkerRuntime>();
         builder.Services.AddSingleton<OutboxRelayProcessor>();
         builder.Services.AddSingleton<InboxDeliveryProcessor>();
+        builder.Services.AddSingleton<ExpirySweepProcessor>();
         builder.Services.AddHostedService<OutboxRelayWorker>();
         builder.Services.AddHostedService<InboxDeliveryWorker>();
+        builder.Services.AddHostedService<ExpirySweepWorker>();
     }
 }
 

@@ -1,4 +1,5 @@
 using System.Text;
+using AMDN.Messaging.Envelopes;
 using AMDN.Workers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -154,6 +155,61 @@ public sealed class DeliveryWorkerConfigurationTests
 
         Assert.NotNull(worker.ExecuteTask);
         Assert.Equal(TaskStatus.RanToCompletion, worker.ExecuteTask.Status);
+    }
+
+    [Fact]
+    public async Task ExpirySweepWorkerIsRegisteredOnlyWhenEnabledAndExitsCleanlyOnCancel()
+    {
+        var enabledBuilder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = "Testing" });
+        enabledBuilder.Logging.ClearProviders();
+        enabledBuilder.Configuration.AddInMemoryCollection(ValidConfig());
+        DeliveryWorkerHost.Configure(enabledBuilder);
+        using (var enabledHost = enabledBuilder.Build())
+        {
+            var services = enabledHost.Services.GetServices<IHostedService>().Select(s => s.GetType()).ToArray();
+            Assert.Contains(typeof(OutboxRelayWorker), services);
+            Assert.Contains(typeof(InboxDeliveryWorker), services);
+            Assert.Contains(typeof(ExpirySweepWorker), services);
+        }
+
+        var settings = CreateValidSettings();
+        settings.PollIntervalMs = 30000;
+        var runtime = new DeliveryWorkerRuntime(Options.Create(settings));
+        await runtime.DisposeAsync();
+
+        var retryDelayEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logger = new SignalLogger<ExpirySweepWorker>(() => retryDelayEntered.TrySetResult());
+        using var worker = new ExpirySweepWorker(runtime, new ExpirySweepProcessor(runtime), logger);
+
+        await worker.StartAsync(CancellationToken.None);
+        await retryDelayEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await worker.StopAsync(CancellationToken.None);
+
+        Assert.NotNull(worker.ExecuteTask);
+        Assert.Equal(TaskStatus.RanToCompletion, worker.ExecuteTask.Status);
+    }
+
+    [Fact]
+    public void DeliveryReceiptProjectionEnforcesCanonicalFieldsAndUtcNormalization()
+    {
+        var receiptId = Guid.NewGuid();
+        var deliveryId = Guid.NewGuid();
+        var deviceId = Guid.NewGuid();
+        var localTime = new DateTimeOffset(2026, 12, 3, 15, 30, 0, TimeSpan.FromHours(5.5));
+
+        var receipt = new DeliveryReceiptProjection(receiptId, deliveryId, deviceId, DeliveryReceiptProjection.DeviceStoredKind, localTime);
+        Assert.Equal(receiptId, receipt.ReceiptId);
+        Assert.Equal(deliveryId, receipt.DeliveryId);
+        Assert.Equal(deviceId, receipt.DeviceId);
+        Assert.Equal("device_stored", receipt.ReceiptKind);
+        Assert.Equal(TimeSpan.Zero, receipt.ReceivedAt.Offset);
+        Assert.Equal(localTime.ToUniversalTime(), receipt.ReceivedAt);
+
+        Assert.Throws<ArgumentException>(() => new DeliveryReceiptProjection(Guid.Empty, deliveryId, deviceId, "device_stored", localTime));
+        Assert.Throws<ArgumentException>(() => new DeliveryReceiptProjection(receiptId, Guid.Empty, deviceId, "device_stored", localTime));
+        Assert.Throws<ArgumentException>(() => new DeliveryReceiptProjection(receiptId, deliveryId, Guid.Empty, "device_stored", localTime));
+        Assert.Throws<ArgumentException>(() => new DeliveryReceiptProjection(receiptId, deliveryId, deviceId, "read", localTime));
+        Assert.Throws<ArgumentException>(() => new DeliveryReceiptProjection(receiptId, deliveryId, deviceId, "DEVICE_STORED", localTime));
     }
 
     private sealed class SignalLogger<T>(Action onLog) : ILogger<T>

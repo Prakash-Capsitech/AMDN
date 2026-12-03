@@ -13,7 +13,9 @@ for the candidate `ts-mls 1.6.4` adapter, and
 [F3.1 delivery storage](../../docs/security/delivery-storage.md) for migration
 011, `DeliveryDatabase` and `DeliveryStore`, and
 [F3.2 delivery workers](../../docs/security/delivery-workers.md) for the opt-in
-`src/Workers` outbox relay and JetStream consumer. Device acknowledgments,
-expiry sweep workers, inbox/ack HTTP routes and production crypto approval
+`src/Workers` outbox relay and JetStream consumer, and
+[F3.3 device ack and expiry](../../docs/security/delivery-ack-and-expiry.md)
+for migration 012 locked acknowledgments, `DeliveryReceiptProjection` and
+`ExpirySweepWorker`. Inbox/ack HTTP routes and production crypto approval
 remain pending boundaries (see the [F2 plan](../../docs/plan/f2.md) and
 [F3 plan](../../docs/plan/f3.md)).

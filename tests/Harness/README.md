@@ -130,7 +130,11 @@ The following acceptance evidence remains pending:
   owns opt-in `src/Workers` outbox relay and NATS JetStream delivery coverage
   (ciphertext-free broker jobs, duplicate/forged/malformed handling and
   PostgreSQL+NATS restart recovery).
-  Key-binding ceremonies, browser qualification, device ack/expiry transitions, inbox/ack HTTP routes, deployment and complete production integration remain
+  The [F3.3 device-ack and expiry guide](../../docs/security/delivery-ack-and-expiry.md)
+  owns migration 012 locked device acknowledgments (`INBOX_STORED -> DEVICE_ACKED`),
+  post-lock expiry races (`409` + `EXPIRED`), revocation/cross-tenant denials
+  and deadlock-free `ExpirySweepWorker` coverage.
+  Key-binding ceremonies, browser qualification, inbox/ack HTTP routes, deployment and complete production integration remain
   pending. P01 is not complete.
 - **P02:** forged broker provenance, device ownership/revocation, receipt ordering,
   reconnect cursors, retention/expiry races, quotas and noisy-neighbor backlog load.

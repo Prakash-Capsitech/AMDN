@@ -55,9 +55,9 @@ public static class DeliveryDatabase
                       AND has_schema_privilege(current_user,'amdn_delivery','USAGE')
                       AND NOT EXISTS(SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
                         WHERE n.nspname IN ('amdn_identity','amdn_enrollment','amdn_messaging') AND has_function_privilege(current_user,p.oid,'EXECUTE'))
-                      AND (SELECT count(*) FILTER (WHERE has_function_privilege(current_user,p.oid,'EXECUTE'))=4
+                      AND (SELECT count(*) FILTER (WHERE has_function_privilege(current_user,p.oid,'EXECUTE'))=5
                         AND bool_and(
-                          CASE WHEN p.proname=ANY(ARRAY['claim_pending_outbox','mark_outbox_published','deliver_to_inbox','record_delivery_failure'])
+                          CASE WHEN p.proname=ANY(ARRAY['claim_pending_outbox','mark_outbox_published','deliver_to_inbox','record_delivery_failure','expire_due_deliveries'])
                             THEN p.prosecdef AND p.proowner='amdn_delivery_executor'::regrole AND has_function_privilege(current_user,p.oid,'EXECUTE')
                             ELSE NOT has_function_privilege(current_user,p.oid,'EXECUTE')
                           END)
