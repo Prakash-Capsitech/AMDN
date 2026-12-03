@@ -40,7 +40,9 @@ they fall through to Gateway's unmapped `404` fallback.
   PostgreSQL connection string with no startup `Options`, `MaximumPoolSize` in
   `1..20`, `RequestsPerMinute` in `1..10000`, `ActorRequestsPerMinute` and
   `TenantRequestsPerMinute` in `1..RequestsPerMinute`, and valid unique syntax
-  for every entry in `AllowedEncryptionProfiles`.
+  for every entry in `AllowedEncryptionProfiles` (see
+  [F3.4](inbox-and-ack-http.md) for optional `InboxCursorKey` and
+  `InboxCursorRetentionSeconds` settings).
 - **`AllowedEncryptionProfiles` defaults to `[]` (empty / fail-closed).** An
   explicit deployment opt-in is required before any profile can be resolved or
   submitted; production profiles remain blocked on E01–E06 / A04 review.

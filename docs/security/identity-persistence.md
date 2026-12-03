@@ -105,8 +105,10 @@ Migration 010 adds the [opt-in messaging HTTP preflight function](messaging-http
 [durable delivery storage and worker execution boundary](delivery-storage.md);
 rerun [roles.sql](../../src/Infrastructure/Identity/Migrations/roles.sql) before applying it.
 Migration 012 adds
-[device acknowledgment, post-lock expiry races and the expiry sweep function](delivery-ack-and-expiry.md);
-apply through 012 before enabling `MessagingApi` or `DeliveryWorkers` (each guarded pool verifies all five execute-only entries).
+[device acknowledgment, post-lock expiry races and the expiry sweep function](delivery-ack-and-expiry.md).
+Migration 013 adds [committed-visibility inbox pagination and `amdn_messaging.read_inbox`](inbox-and-ack-http.md);
+apply through 012 before enabling `DeliveryWorkers` (`DeliveryDatabase.Pool` verifies all five execute-only entries)
+and through 013 before enabling `MessagingApi` (`MessagingDatabase.Pool` verifies all six execute-only entries).
 Applied migrations remain unchanged. Reapplying the same version is a no-op; a changed applied checksum
 fails. Later schema changes need new versioned migrations, not edits to applied SQL.
 There is no automatic Gateway migration or deployment CLI. F1.3 adds explicit

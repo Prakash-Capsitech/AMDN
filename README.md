@@ -98,8 +98,8 @@ membership provisioning. Both API surfaces are disabled by default; see the
 The separate [enrollment configuration](docs/security/enrollment-http.md) enables
 device credential enrollment/replacement/revocation with its own execution pool,
 and [MessagingApi configuration](docs/security/messaging-http.md) enables the
-opt-in message submission, status and directory routes with an empty fail-closed
-encryption-profile allowlist by default.
+opt-in message submission, status, directory, [inbox and device acknowledgment](docs/security/inbox-and-ack-http.md)
+routes with an empty fail-closed encryption-profile allowlist by default.
 
 The health response is process liveness only; it does not certify delivery readiness.
 The separate worker host can be started with `dotnet run --project src/Workers`.

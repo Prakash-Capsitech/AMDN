@@ -56,8 +56,8 @@ default** until `MessagingApi:Enabled` is explicitly set to `true`.
 | `GET /v1/inbox?tenant_id={uuid}[&limit=1..100][&cursor={opaque}]` | `inbox.read` | `200 OK`, `Cache-Control: no-store`, OpenAPI `InboxPage` JSON (`items` + `next_cursor`) |
 | `POST /v1/deliveries/{id}/ack?tenant_id={uuid}` | `delivery.ack` | `200 OK`, `Cache-Control: no-store`, OpenAPI `Receipt` JSON (`receipt_kind: "device_stored"`) |
 
-- Both routes share `MessagingHttp.Transport` (global budget -> HTTPS -> actor
-  budget -> `Cache-Control: no-store`), run `amdn_messaging.authorize_action`
+- Both routes share `MessagingHttp.Transport` (`Cache-Control: no-store`,
+  global budget -> HTTPS -> actor budget), run `amdn_messaging.authorize_action`
   preflight **before** charging `TenantRequestsPerMinute` or buffering request
   bodies, and return RFC 9457 `application/problem+json` on every error
   (`400`, `401`, `403`, `404`, `409`, `410 cursor_expired`, `413`, `415`,

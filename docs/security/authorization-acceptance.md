@@ -43,20 +43,22 @@ make harness-test
 make security-tools security
 ```
 
-`make verify` additionally checks 404 responses for unimplemented Gateway routes
-(`/v1/inbox`, `/v1/directory`, `/v1/postman/policy`, `/v1/postman/audit`) and
-for the implemented `/v1/postman` and `/v1/messages` routes while `IdentityApi`
-and `MessagingApi` are disabled by default.
+`make verify` additionally checks 404 responses for unmapped/unimplemented Gateway
+routes (`/v1/directory`, `/v1/postman/policy`, `/v1/postman/audit`) and for the
+implemented `/v1/postman`, `/v1/messages` and `/v1/inbox` routes while
+`IdentityApi` and `MessagingApi` are disabled by default.
 
 ## Remaining boundaries and pending gates
 
 - **Worker delivery and routing authorization:** F1.5 does not exercise worker
   delivery; [F3.1 delivery storage](delivery-storage.md),
-  [F3.2 delivery workers](delivery-workers.md) and
-  [F3.3 device ack and expiry](delivery-ack-and-expiry.md) add the opt-in
+  [F3.2 delivery workers](delivery-workers.md),
+  [F3.3 device ack and expiry](delivery-ack-and-expiry.md) and
+  [F3.4 inbox and ack HTTP](inbox-and-ack-http.md) add the opt-in
   `src/Workers` outbox relay, JetStream consumer, expiry sweep worker,
-  provenance, recipient authority and `delivery.ack` checks. `receipt.project`,
-  inbox/ack HTTP, remaining [F3 slices](../plan/f3.md) and
+  provenance, recipient authority, `inbox.read`/`delivery.ack` checks and
+  Gateway inbox/ack routes. `receipt.project`, remaining
+  [F3 exit-gate acceptance](../plan/f3.md) and
   [P01–P02](../../tests/Harness/README.md#evidence-and-scope) after A03/O03
   review remain pending.
 - **Browser and physical-device qualification:** Real Safari, physical Android
