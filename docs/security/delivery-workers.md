@@ -12,7 +12,8 @@ pinned `NATS.Net 3.3.2`. Workers remain **disabled by default**; see
 [F3.3 device ack and expiry](delivery-ack-and-expiry.md) for device
 acknowledgments and `ExpirySweepWorker`, and
 [F3.4 inbox and ack HTTP](inbox-and-ack-http.md) for opt-in Gateway inbox and
-ack routes; two-tenant F3 exit-gate acceptance remains pending (`F3.5`).
+ack routes. [F3.5 exit-gate acceptance](f3-exit-gate-acceptance.md) owns
+the integrated two-tenant acceptance coverage.
 
 ## Configuration and ciphertext-free broker contract
 
@@ -86,8 +87,6 @@ ack routes; two-tenant F3 exit-gate acceptance remains pending (`F3.5`).
 See [F3.3 device ack and expiry](delivery-ack-and-expiry.md) for locked
 acknowledgments and `ExpirySweepWorker`,
 [F3.4 inbox and ack HTTP](inbox-and-ack-http.md) for opt-in Gateway inbox/ack
-HTTP routes, and the [F3 plan](../plan/f3.md) for remaining work: F3.5
-two-tenant F3 exit-gate acceptance, key-binding ceremonies, Proposed
-[ADRs](../adr/README.md), E01–E06, A01–A07,
-[P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
-[native checks N01/N02](agent-safety.md#pending-native-checks) remain open.
+HTTP routes. See [F3.5 exit-gate acceptance](f3-exit-gate-acceptance.md)
+for integrated acceptance coverage and remaining boundaries, and the
+[F3 plan](../plan/f3.md) for implementation status and open gates.
