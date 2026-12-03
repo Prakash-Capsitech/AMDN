@@ -207,6 +207,9 @@ public sealed class MessagingApiConfigurationTests
         Assert.False(DeviceAckParser.TryParse(Encoding.UTF8.GetBytes($"{{\"device_id\":\"{deviceId:D}\"}}"), out _));
         Assert.False(DeviceAckParser.TryParse(Encoding.UTF8.GetBytes($"{{\"device_id\":\"{deviceId:D}\",\"receipt_kind\":\"device_stored\",}}"), out _));
         Assert.False(DeviceAckParser.TryParse(new byte[] { 0x7B, 0xFF, 0x7D }, out _));
+        Assert.False(DeviceAckParser.TryParse("{\"\\uD800\":\"x\"}"u8, out _));
+        Assert.False(DeviceAckParser.TryParse("{\"device_id\":\"\\uD800\",\"receipt_kind\":\"device_stored\"}"u8, out _));
+        Assert.False(DeviceAckParser.TryParse(Encoding.UTF8.GetBytes($"{{\"device_id\":\"{deviceId:D}\",\"receipt_kind\":\"\\uDC00\"}}"), out _));
     }
 
     private static Dictionary<string, string?> ValidConfig() => new()

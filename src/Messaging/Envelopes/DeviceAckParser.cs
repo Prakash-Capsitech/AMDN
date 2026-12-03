@@ -18,14 +18,7 @@ public static class DeviceAckParser
         try
         {
             _ = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetCharCount(utf8Bytes);
-        }
-        catch (DecoderFallbackException)
-        {
-            return false;
-        }
 
-        try
-        {
             var reader = new Utf8JsonReader(utf8Bytes, new JsonReaderOptions
             {
                 AllowTrailingCommas = false,
@@ -73,7 +66,7 @@ public static class DeviceAckParser
             }
             return false;
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or DecoderFallbackException)
         {
             return false;
         }
