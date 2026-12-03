@@ -41,8 +41,9 @@ Gateway application roles and schema ownership:
 - **`amdn_delivery_worker`** (execute-only worker login group): has `USAGE` on
   `amdn_delivery` only (no `USAGE` on `amdn_identity`, `amdn_enrollment` or
   `amdn_messaging`), zero table/column privileges in any schema, zero `CREATE`
-  privileges, and `EXECUTE` exclusively on four `SECURITY DEFINER` entry
-  functions owned by `amdn_delivery_executor`:
+  privileges, and `EXECUTE` exclusively on five `SECURITY DEFINER` entry
+  functions owned by `amdn_delivery_executor` (four from migration 011 plus the
+  expiry sweep entry from [migration 012](delivery-ack-and-expiry.md)):
   1. `amdn_delivery.claim_pending_outbox(limit)` — claims up to 100 pending
      `outbox_events` routing records (`FOR UPDATE SKIP LOCKED`, zero ciphertext).
   2. `amdn_delivery.mark_outbox_published(event_id)` — marks outbox `'published'`
@@ -61,6 +62,9 @@ Gateway application roles and schema ownership:
   4. `amdn_delivery.record_delivery_failure(event_id, sender_tenant_id, envelope_id, reason)` —
      records `retry_exhausted` or `routing_unavailable` only while `envelopes`
      is `ACCEPTED` or `QUEUED` (never turns `INBOX_STORED` into `FAILED`).
+  5. `amdn_delivery.expire_due_deliveries(limit)` ([F3.3](delivery-ack-and-expiry.md)) —
+     sweeps due `INBOX_STORED` and pre-inbox `ACCEPTED`/`QUEUED` rows to
+     `EXPIRED` under deadlock-free lock ordering.
 - **`amdn_delivery_executor`** (non-owner, non-`BYPASSRLS` definer role): has
   zero table/column privileges on `amdn_identity.*` and only forced-RLS
   `SELECT, INSERT` on `amdn_messaging.inbox_deliveries` and
@@ -92,9 +96,10 @@ provision a distinct non-privileged login inheriting only `amdn_delivery_worker`
   size-one pool reuse, all pool guards and retention/immutability triggers.
 
 See [F3.2 delivery workers](delivery-workers.md) for the opt-in `src/Workers`
-outbox relay and JetStream consumer layered over this store, and the
-[F3 plan](../plan/f3.md) for remaining slices (F3.3–F3.5). Device
-acknowledgments, expiry sweep workers, inbox/ack HTTP routes, key-binding
-ceremonies, Proposed [ADRs](../adr/README.md), E01–E06, A01–A07,
-[P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
+outbox relay and JetStream consumer layered over this store,
+[F3.3 device ack and expiry](delivery-ack-and-expiry.md) for locked device
+acknowledgments and `ExpirySweepWorker`, and the
+[F3 plan](../plan/f3.md) for remaining slices (F3.4–F3.5). Inbox/ack HTTP
+routes, key-binding ceremonies, Proposed [ADRs](../adr/README.md), E01–E06,
+A01–A07, [P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
 [native checks N01/N02](agent-safety.md#pending-native-checks) remain open.

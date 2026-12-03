@@ -180,6 +180,39 @@ public sealed record DirectoryEntryProjection
     }
 }
 
+// Recipient device storage receipt projection matching the OpenAPI Receipt schema.
+// DEVICE_ACKED claims durable sealed storage on the addressed active device, never decryption or reading.
+public sealed record DeliveryReceiptProjection
+{
+    public const string DeviceStoredKind = "device_stored";
+
+    public Guid ReceiptId { get; }
+    public Guid DeliveryId { get; }
+    public Guid DeviceId { get; }
+    public string ReceiptKind { get; }
+    public DateTimeOffset ReceivedAt { get; }
+
+    public DeliveryReceiptProjection(
+        Guid receiptId,
+        Guid deliveryId,
+        Guid deviceId,
+        string receiptKind,
+        DateTimeOffset receivedAt)
+    {
+        if (receiptId == Guid.Empty) throw new ArgumentException("Receipt ID must be non-empty.", nameof(receiptId));
+        if (deliveryId == Guid.Empty) throw new ArgumentException("Delivery ID must be non-empty.", nameof(deliveryId));
+        if (deviceId == Guid.Empty) throw new ArgumentException("Device ID must be non-empty.", nameof(deviceId));
+        if (!string.Equals(receiptKind, DeviceStoredKind, StringComparison.Ordinal))
+            throw new ArgumentException("Receipt kind must be 'device_stored'.", nameof(receiptKind));
+
+        ReceiptId = receiptId;
+        DeliveryId = deliveryId;
+        DeviceId = deviceId;
+        ReceiptKind = receiptKind;
+        ReceivedAt = receivedAt.ToUniversalTime();
+    }
+}
+
 public sealed record EnvelopeValidationResult(EnvelopeValidationError Error, ValidatedMessageSubmission? Submission = null)
 {
     public bool IsValid => Error == EnvelopeValidationError.None && Submission is not null;

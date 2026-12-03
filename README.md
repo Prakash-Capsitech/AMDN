@@ -52,8 +52,11 @@ execute-only `amdn_delivery_worker`/`amdn_delivery_executor` roles,
 `DeliveryDatabase.Pool` and `DeliveryStore`), and F3.2 adds
 [opt-in outbox relay and JetStream delivery workers](docs/security/delivery-workers.md)
 in `src/Workers` (disabled by default; ciphertext-free JetStream jobs and
-idempotent inbox delivery).
-Full enrollment UI, key-binding ceremonies, policy-mutation APIs, device acknowledgments, inbox/ack HTTP routes, production encryption, a complete web application and
+idempotent inbox delivery). F3.3 adds
+[device acknowledgment, post-lock expiry races and the opt-in expiry sweep worker](docs/security/delivery-ack-and-expiry.md)
+(migration 012: `amdn_messaging.acknowledge_delivery`, `amdn_delivery.expire_due_deliveries`,
+`DeliveryReceiptProjection` and `ExpirySweepWorker`).
+Full enrollment UI, key-binding ceremonies, policy-mutation APIs, inbox/ack HTTP routes, production encryption, a complete web application and
 production deployment are not implemented.
 The isolated synthetic [MLS experiment](clients/crypto/README.md) (`spike.mjs`) runs in Node and
 Chrome alongside the F2.5 candidate client adapter (`mls-adapter.mjs`); neither is approved for production encryption. The separate

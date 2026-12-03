@@ -51,11 +51,12 @@ and `MessagingApi` are disabled by default.
 ## Remaining boundaries and pending gates
 
 - **Worker delivery and routing authorization:** F1.5 does not exercise worker
-  delivery; [F3.1 delivery storage](delivery-storage.md) and
-  [F3.2 delivery workers](delivery-workers.md) add the opt-in `src/Workers`
-  outbox relay, JetStream consumer, provenance and recipient authority checks.
-  `receipt.project`, `delivery.ack`, inbox/ack HTTP, remaining
-  [F3 slices](../plan/f3.md) and
+  delivery; [F3.1 delivery storage](delivery-storage.md),
+  [F3.2 delivery workers](delivery-workers.md) and
+  [F3.3 device ack and expiry](delivery-ack-and-expiry.md) add the opt-in
+  `src/Workers` outbox relay, JetStream consumer, expiry sweep worker,
+  provenance, recipient authority and `delivery.ack` checks. `receipt.project`,
+  inbox/ack HTTP, remaining [F3 slices](../plan/f3.md) and
   [P01–P02](../../tests/Harness/README.md#evidence-and-scope) after A03/O03
   review remain pending.
 - **Browser and physical-device qualification:** Real Safari, physical Android

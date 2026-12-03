@@ -25,6 +25,8 @@ public sealed record InboxDeliveryResult(string Outcome, Guid? DeliveryId, strin
 
 public sealed record DeliveryFailureResult(string Outcome, string? Reason, string? CurrentState);
 
+public sealed record ExpirySweepResult(int InboxExpired, int EnvelopeExpired, int TotalExpired);
+
 // Execute-only persistence bridge for F3 background delivery workers (amdn_delivery_worker).
 public sealed class DeliveryStore(NpgsqlDataSource deliveryDatabase)
 {
@@ -150,6 +152,26 @@ public sealed class DeliveryStore(NpgsqlDataSource deliveryDatabase)
         var recordedReason = root.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
         var currentState = root.TryGetProperty("current_state", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
         return new DeliveryFailureResult(outcome, recordedReason, currentState);
+    }
+
+    public async Task<ExpirySweepResult> ExpireDueDeliveriesAsync(int limit = 50, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
+
+        using var document = await ExecuteFunctionAsync(
+            "SELECT amdn_delivery.expire_due_deliveries(@limit)::text",
+            command => command.Parameters.AddWithValue("limit", limit),
+            cancellationToken);
+
+        var root = document.RootElement;
+        if (root.GetProperty("outcome").GetString() != "ok")
+            throw new InvalidOperationException("Unexpected expiry sweep outcome.");
+
+        return new ExpirySweepResult(
+            root.GetProperty("inbox_expired").GetInt32(),
+            root.GetProperty("envelope_expired").GetInt32(),
+            root.GetProperty("total_expired").GetInt32());
     }
 
     private async Task<JsonDocument> ExecuteFunctionAsync(string sql, Action<NpgsqlCommand> bind, CancellationToken cancellationToken)

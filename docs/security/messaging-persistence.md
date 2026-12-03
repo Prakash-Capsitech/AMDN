@@ -21,8 +21,10 @@ composite uniqueness constraint `identity_keys_owner_device_unique` on
 creates five forced-RLS tables in the dedicated `amdn_messaging` schema:
 
 - **`amdn_messaging.messaging_grants`**: explicit per-owner grants for
-  `message.send`, `message.status` and `directory.resolve`, linked by composite
-  foreign key to `amdn_identity.postmen(tenant_id, owner_user_id, postman_id)`.
+  `message.send`, `message.status` and `directory.resolve` (extended with
+  `inbox.read` and `delivery.ack` in [F3.3](delivery-ack-and-expiry.md)), linked
+  by composite foreign key to
+  `amdn_identity.postmen(tenant_id, owner_user_id, postman_id)`.
   `DELETE`, `TRUNCATE`, identity mutation and any mutation of a `'revoked'`
   grant are rejected (`23514`).
 - **`amdn_messaging.envelopes`**: opaque sealed ciphertext (`1..131,072` bytes)
@@ -65,13 +67,15 @@ ownership:
   `amdn_messaging` only (no `USAGE` on `amdn_identity`, `amdn_enrollment` or
   `amdn_delivery`),
   no table/column privileges in any schema, no `CREATE` privileges, and
-  `EXECUTE` exclusively on four `SECURITY DEFINER` entry functions owned by
-  `amdn_messaging_executor` (three from migration 009 plus the transport
-  preflight from [migration 010](messaging-http.md)):
+  `EXECUTE` exclusively on five `SECURITY DEFINER` entry functions owned by
+  `amdn_messaging_executor` (three from migration 009, the transport preflight
+  from [migration 010](messaging-http.md), and device acknowledgment from
+  [migration 012](delivery-ack-and-expiry.md)):
   1. `amdn_messaging.submit_message(...)`
   2. `amdn_messaging.read_message_status(...)`
   3. `amdn_messaging.resolve_directory(...)`
   4. `amdn_messaging.authorize_action(...)` ([F2.4](messaging-http.md))
+  5. `amdn_messaging.acknowledge_delivery(...)` ([F3.3](delivery-ack-and-expiry.md))
 - **`amdn_messaging_executor`** (non-owner, non-`BYPASSRLS` definer role): runs
   under forced RLS (`executor_scope` on `amdn_messaging.*`) with no direct
   table or column privileges on `amdn_identity.*`. It calls the narrow
@@ -81,7 +85,9 @@ ownership:
   sender's active device and messaging key (`FOR SHARE`), and
   `amdn_messaging.resolve_recipient_snapshot` for exact-address active
   `receive_enabled` recipient snapshots (`FOR SHARE`), preventing directory
-  enumeration or cross-tenant table scans.
+  enumeration or cross-tenant table scans (plus F3.3 recipient-ack helpers and
+  forced-RLS `inbox_deliveries`/`delivery_receipts` access; see
+  [F3.3](delivery-ack-and-expiry.md)).
 
 In `submit_message`, locking the sender's active `message.send` grant
 `FOR UPDATE` serializes concurrent retries and grant revocation,

@@ -8,9 +8,10 @@ F3.2 wires opt-in background delivery workers into `src/Workers`
 [InboxDeliveryWorker.cs](../../src/Workers/InboxDeliveryWorker.cs)) over
 F3.1's execute-only [DeliveryDatabase](../../src/Infrastructure/Messaging/DeliveryDatabase.cs)
 / [DeliveryStore](../../src/Infrastructure/Messaging/DeliveryStore.cs) and
-pinned `NATS.Net 3.3.2`. Both workers remain **disabled by default**; device
-acknowledgments, expiry sweep workers and Gateway inbox/ack HTTP routes remain
-pending (F3.3–F3.5).
+pinned `NATS.Net 3.3.2`. Workers remain **disabled by default**; see
+[F3.3 device ack and expiry](delivery-ack-and-expiry.md) for device
+acknowledgments and `ExpirySweepWorker`, while Gateway inbox/ack HTTP routes
+and two-tenant F3 acceptance remain pending (F3.4–F3.5).
 
 ## Configuration and ciphertext-free broker contract
 
@@ -81,9 +82,9 @@ pending (F3.3–F3.5).
     between outbox publication and consumption, verifying durable recovery into
     `inbox_deliveries`.
 
-See the [F3 plan](../plan/f3.md) for remaining slices: F3.3 device
-acknowledgment & expiry race transitions, F3.4 opt-in Gateway inbox/ack HTTP
-routes, F3.5 two-tenant F3 exit-gate acceptance, key-binding ceremonies,
-Proposed [ADRs](../adr/README.md), E01–E06, A01–A07,
+See [F3.3 device ack and expiry](delivery-ack-and-expiry.md) for locked
+acknowledgments and `ExpirySweepWorker`, and the [F3 plan](../plan/f3.md) for
+remaining slices: F3.4 opt-in Gateway inbox/ack HTTP routes, F3.5 two-tenant F3
+exit-gate acceptance, key-binding ceremonies, Proposed [ADRs](../adr/README.md), E01–E06, A01–A07,
 [P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
 [native checks N01/N02](agent-safety.md#pending-native-checks) remain open.
