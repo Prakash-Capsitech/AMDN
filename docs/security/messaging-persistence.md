@@ -9,8 +9,9 @@ the persistence bridge in
 the `DirectoryEntryProjection` model in
 [EnvelopeModels.cs](../../src/Messaging/Envelopes/EnvelopeModels.cs).
 See [F2.4 opt-in messaging HTTP](messaging-http.md) for the default-disabled
-Gateway routes layered over this store; worker delivery handlers (`src/Workers`)
-remain pending.
+Gateway routes layered over this store and
+[F3.2 delivery workers](delivery-workers.md) for the opt-in `src/Workers`
+outbox relay and JetStream consumer.
 
 ## Schema, atomic outbox and retention triggers
 
@@ -155,9 +156,10 @@ See [F2.4 opt-in messaging HTTP](messaging-http.md) for the default-disabled
 Gateway routes and migration 010 preflight (`amdn_messaging.authorize_action`)
 layered over `MessagingStore`,
 [F2.5 candidate client crypto acceptance](f2-client-crypto-acceptance.md) for
-the candidate `ts-mls 1.6.4` adapter and two-tenant exit-gate proof, and the
-[F2 plan](../plan/f2.md) for remaining work: peer verification UI, worker
-outbox relay/delivery (`src/Workers`), key-binding ceremonies, Proposed
+the candidate `ts-mls 1.6.4` adapter and two-tenant exit-gate proof, the
+[F3 plan](../plan/f3.md) for F3 delivery progress, and the
+[F2 plan](../plan/f2.md) for remaining F2 work: peer verification UI,
+key-binding ceremonies, Proposed
 [ADRs](../adr/README.md), E01–E06, A01–A07,
 [P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
 [native checks N01/N02](agent-safety.md#pending-native-checks) remain open.

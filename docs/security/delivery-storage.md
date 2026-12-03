@@ -91,8 +91,10 @@ provision a distinct non-privileged login inheriting only `amdn_delivery_worker`
   post-lock expiry recheck races, narrowed `advance_envelope_state` transitions,
   size-one pool reuse, all pool guards and retention/immutability triggers.
 
-See the [F3 plan](../plan/f3.md) for remaining slices (F3.2–F3.5). Worker
-JetStream handlers (`src/Workers`), inbox/ack HTTP routes, key-binding
+See [F3.2 delivery workers](delivery-workers.md) for the opt-in `src/Workers`
+outbox relay and JetStream consumer layered over this store, and the
+[F3 plan](../plan/f3.md) for remaining slices (F3.3–F3.5). Device
+acknowledgments, expiry sweep workers, inbox/ack HTTP routes, key-binding
 ceremonies, Proposed [ADRs](../adr/README.md), E01–E06, A01–A07,
 [P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
 [native checks N01/N02](agent-safety.md#pending-native-checks) remain open.

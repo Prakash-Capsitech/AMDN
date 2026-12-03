@@ -22,8 +22,9 @@ pending (F3.3–F3.5).
 - When `Enabled = true`: requires a valid PostgreSQL connection string with no
   startup `Options` (validated on physical open by `DeliveryDatabase.Pool` as
   an execute-only `amdn_delivery_worker` login), an authenticated `nats://` or
-  `tls://` URL without whitespace/control characters, userinfo, non-empty path,
-  query, fragment or port `0`, a non-empty `NatsAuthToken`,
+  `tls://` URL without whitespace/control characters, userinfo, non-root path
+  (`""` or `"/"` only), query, fragment or port `0`, a non-empty `NatsAuthToken`
+  without control characters,
   strict `StreamName` / `SubjectName` (no wildcards) / `ConsumerName`, and
   bounded `MaximumPoolSize` (`1..20`), `BatchSize` (`1..100`), `PollIntervalMs`
   (`50..60000`), `MaxDeliverAttempts` (`1..20`) and `AckWaitSeconds` (`1..300`).
@@ -37,7 +38,8 @@ pending (F3.3–F3.5).
 
 - **`OutboxRelayWorker` / `OutboxRelayProcessor`**: claims pending outbox rows
   via `DeliveryStore.ClaimPendingOutboxAsync`, publishes each ciphertext-free
-  `DeliveryBrokerJob` to JetStream file storage with `MsgId = event_id`, waits
+  `DeliveryBrokerJob` to JetStream file storage (`MaxBytes = 16 MiB`, single
+  replica) with `MsgId = event_id`, waits
   for broker `PubAck` (`EnsureSuccess()`), and only then calls
   `DeliveryStore.MarkOutboxPublishedAsync` (`ACCEPTED -> QUEUED`, never
   regressing `INBOX_STORED`).
@@ -60,19 +62,21 @@ pending (F3.3–F3.5).
 ## Evidence and remaining work
 
 - `make verify` runs [DeliveryWorkerConfigurationTests.cs](../../tests/Integration/DeliveryWorkerConfigurationTests.cs)
-  covering startup rejection of invalid/inconsistent settings, default-disabled
-  zero-worker startup, unknown-key rejection and strict `DeliveryBrokerJob`
-  JSON parsing.
+  covering startup rejection of invalid/inconsistent settings, valid `NatsUrl`
+  forms, default-disabled zero-worker startup, unknown-key rejection, strict
+  `DeliveryBrokerJob` JSON parsing, bounded exponential retry backoff
+  (`CalculateRetryDelay`) and clean shutdown cancellation during
+  topology-initialization retries.
 - `make harness-test` runs [DeliveryWorkerTests.cs](../../tests/Harness/DeliveryWorkerTests.cs)
   against real PostgreSQL 18 and NATS JetStream covering:
   - two-tenant end-to-end relay & delivery via the real `DeliveryWorkerHost`
     (`ACCEPTED -> QUEUED -> INBOX_STORED`, `delivered: false`), direct
     inspection of the JetStream stream proving zero ciphertext/plaintext on the
     broker, and AEAD decryption of stored `inbox_deliveries.ciphertext`;
-  - duplicate broker publish (distinct stream sequences), forged
-    `RecipientUserId` job (`conflict`) and malformed JSON poison message
-    (`malformed`) yielding exact 1 `inbox_deliveries` row and 1
-    `processed_events` row;
+  - bounded consumer `MaxAckPending == BatchSize`, duplicate broker publish
+    (distinct stream sequences), forged `RecipientUserId` job (`conflict`) and
+    malformed JSON poison message (`malformed`) yielding exact 1
+    `inbox_deliveries` row and 1 `processed_events` row;
   - `SIGKILL` crash and restart of **both** PostgreSQL and NATS JetStream
     between outbox publication and consumption, verifying durable recovery into
     `inbox_deliveries`.
