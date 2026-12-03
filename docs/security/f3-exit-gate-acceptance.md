@@ -40,9 +40,14 @@ JetStream covering:
      7-UUID jobs across NATS JetStream and advance sender status to
      `INBOX_STORED` (`delivered: false`).
    - Bob paginates `GET /v1/inbox?limit=1` over HTTPS using the AES-256-GCM
-     bound cursor, resolves and verifies Alice out of band, and **decrypts both
-     envelopes offline** directly from `GET /v1/inbox` (`submission.expires_at`
-     and `payload.ciphertext`) using `ts-mls 1.6.4`.
+     bound cursor, asserting exactly two pages with a non-empty continuation
+     cursor on the first page. The drain helper enforces the page size, rejects
+     repeated cursors and bounds the number of pages. Bob resolves and verifies
+     Alice out of band and **decrypts both envelopes offline** directly from
+     `GET /v1/inbox` (`submission.expires_at` and `payload.ciphertext`) using
+     `ts-mls 1.6.4`. The test clients seal with six fractional UTC timestamp digits
+     (`yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'`) to preserve the expiry AAD through
+     PostgreSQL `timestamptz` storage and the inbox response.
    - Bob acknowledges both deliveries via HTTPS `POST /v1/deliveries/{id}/ack`
      (`200 OK`, `receipt_kind: "device_stored"`, idempotent duplicate replay)
      and Alice observes `DEVICE_ACKED` (`delivered: true`, `reason: "none"`) on
@@ -51,13 +56,16 @@ JetStream covering:
      through the complete Gateway -> outbox -> JetStream -> Workers ->
      `GET /v1/inbox` -> offline decrypt -> `POST /v1/deliveries/{id}/ack` ->
      `DEVICE_ACKED` (`delivered: true`) loop.
-   - An unacknowledged short-TTL envelope is automatically swept to `EXPIRED`
+   - An unacknowledged short-TTL envelope first reaches `INBOX_STORED`, then
+     is automatically swept to `EXPIRED`
      (`delivered: false`, `reason: "expired"`) by the live `ExpirySweepWorker`,
      and late device acknowledgment returns `409 Conflict`.
 2. **Dual-container `SIGKILL` crash recovery
    (`TwoTenantMlsEndToEndRecoversCleanlyAcrossPostgresAndNatsSigkill`):**
    - Submits a real `ts-mls 1.6.4` envelope over HTTPS, relays the outbox event
-     to NATS JetStream file storage (`QUEUED`), sends `SIGKILL` to **both** the
+     to NATS JetStream file storage, asserts sender `QUEUED` (`delivered: false`,
+     `reason: "none"`), a `published` outbox row and zero inbox delivery rows
+     before the crash, sends `SIGKILL` to **both** the
      PostgreSQL 18 and NATS JetStream containers, restarts both, boots fresh
      Gateway and `AMDN.Workers` hosts, and verifies recovery through
      `INBOX_STORED`, HTTPS `GET /v1/inbox`, offline `ts-mls 1.6.4` decryption,
@@ -65,13 +73,15 @@ JetStream covering:
      (`delivered: true`).
 3. **Zero-plaintext audit across every provider boundary:**
    - Captures non-empty Gateway and Worker logs (including structured scopes
-     and exceptions), inspects every NATS JetStream stream message (confirming
-     strict 7-UUID `DeliveryBrokerJob` JSON only), and scans all seven
+     and exceptions), inspects every retained message in the test's NATS
+     JetStream stream (confirming
+     strict 7-UUID `DeliveryBrokerJob` JSON only and observing every test
+     envelope ID), and scans rows associated with the test envelopes in all seven
      `amdn_messaging` tables (`envelopes`, `delivery_events`, `outbox_events`,
      `message_commands`, `inbox_deliveries`, `processed_events`,
-     `delivery_receipts`) plus all three `amdn_identity` audit tables for raw
-     UTF-8, base64, base64url and hex encodings of every plaintext canary,
-     asserting zero matches.
+     `delivery_receipts`) plus all rows in the three `amdn_identity` audit
+     tables for raw UTF-8, base64, base64url and hex encodings of every
+     plaintext canary, asserting zero matches.
 
 ## Remaining work
 
