@@ -1,13 +1,16 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using AMDN.Gateway;
 using AMDN.Identity.Authentication;
+using AMDN.Infrastructure.Messaging;
 using AMDN.Messaging.Envelopes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using Xunit;
 
 namespace AMDN.Integration.Tests;
@@ -146,18 +149,41 @@ public sealed class MessagingApiConfigurationTests
         // Wrong tenant (AAD mismatch), wrong key, bit flip, truncation, padding, empty all fail closed.
         Assert.False(InboxCursorCodec.TryDecode(encoded1, key, Guid.NewGuid(), out _));
         Assert.False(InboxCursorCodec.TryDecode(encoded1, otherKey, tenantId, out _));
-        var flipped = (encoded1[10] == 'A' ? 'B' : 'A') + encoded1[1..];
+        var flipped = (encoded1[0] == 'A' ? 'B' : 'A') + encoded1[1..];
         Assert.False(InboxCursorCodec.TryDecode(flipped, key, tenantId, out _));
         Assert.False(InboxCursorCodec.TryDecode(encoded1[..^2], key, tenantId, out _));
         Assert.False(InboxCursorCodec.TryDecode(encoded1 + "=", key, tenantId, out _));
         Assert.False(InboxCursorCodec.TryDecode("", key, tenantId, out _));
 
+        Assert.Throws<ArgumentException>(() => InboxCursorCodec.Encode(
+            new InboxCursorToken(tenantId, userId, deviceId, 42L, deliveryId, issued, issued.AddTicks(500)), key));
+        var oneMsToken = new InboxCursorToken(tenantId, userId, deviceId, 42L, deliveryId, issued, issued.AddMilliseconds(1));
+        var encodedOneMs = InboxCursorCodec.Encode(oneMsToken, key);
+        Assert.True(InboxCursorCodec.TryDecode(encodedOneMs, key, tenantId, out var decodedOneMs));
+        Assert.Equal(oneMsToken, decodedOneMs);
+
         // Key decoder enforces exact 32-byte canonical base64url.
         var validKeyStr = MessageSubmissionParser.EncodeBase64Url(key);
         Assert.True(InboxCursorCodec.TryDecodeKey(validKeyStr, out var decodedKey));
         Assert.Equal(key, decodedKey);
+        Assert.True(MessageSubmissionParser.TryDecodeCanonicalBase64Url(validKeyStr, 64, out var directBytes));
+        Assert.Equal(key, directBytes);
+        Assert.False(MessageSubmissionParser.TryDecodeCanonicalBase64Url(validKeyStr, validKeyStr.Length - 1, out _));
+        Assert.False(MessageSubmissionParser.TryDecodeCanonicalBase64Url(validKeyStr + "=", 64, out _));
         Assert.False(InboxCursorCodec.TryDecodeKey(MessageSubmissionParser.EncodeBase64Url(RandomNumberGenerator.GetBytes(16)), out _));
         Assert.False(InboxCursorCodec.TryDecodeKey(validKeyStr + "=", out _));
+    }
+
+    [Fact]
+    public async Task ReadInboxRejectsSubMillisecondCursorRetention()
+    {
+        await using var dataSource = new NpgsqlDataSourceBuilder("Host=127.0.0.1;Database=not-opened;Username=synthetic").Build();
+        var store = new MessagingStore(dataSource);
+        var key = RandomNumberGenerator.GetBytes(InboxCursorCodec.KeySizeBytes);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            store.ReadInboxAsync(new ClaimsPrincipal(), Guid.NewGuid(), 10, null, key, TimeSpan.FromTicks(1)));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            store.ReadInboxAsync(new ClaimsPrincipal(), Guid.NewGuid(), 10, null, key, TimeSpan.Zero));
     }
 
     [Fact]

@@ -28,28 +28,13 @@ public static class InboxCursorCodec
     public static bool TryDecodeKey(string? base64UrlKey, out byte[] key)
     {
         key = [];
-        if (string.IsNullOrEmpty(base64UrlKey) || !MessageSubmissionParser.IsValidCanonicalBase64Url(base64UrlKey, 64))
-            return false;
-        var padded = base64UrlKey.Replace('-', '+').Replace('_', '/');
-        padded = (padded.Length % 4) switch
-        {
-            0 => padded,
-            2 => padded + "==",
-            3 => padded + "=",
-            _ => ""
-        };
-        if (padded.Length == 0) return false;
-        try
-        {
-            var decoded = Convert.FromBase64String(padded);
-            if (decoded.Length != KeySizeBytes) return false;
-            key = decoded;
-            return true;
-        }
-        catch (FormatException)
+        if (!MessageSubmissionParser.TryDecodeCanonicalBase64Url(base64UrlKey, 64, out var decoded)
+            || decoded.Length != KeySizeBytes)
         {
             return false;
         }
+        key = decoded;
+        return true;
     }
 
     public static string Encode(InboxCursorToken token, ReadOnlySpan<byte> key)
@@ -57,10 +42,12 @@ public static class InboxCursorCodec
         ArgumentNullException.ThrowIfNull(token);
         if (key.Length != KeySizeBytes)
             throw new ArgumentException("Inbox cursor key must be exactly 32 bytes.", nameof(key));
+        var issuedMs = token.IssuedAt.ToUnixTimeMilliseconds();
+        var expiresMs = token.ExpiresAt.ToUnixTimeMilliseconds();
         if (token.TenantId == Guid.Empty || token.UserId == Guid.Empty || token.DeviceId == Guid.Empty
             || token.AfterDeliveryId == Guid.Empty
             || token.AfterVisibilitySeq is < 1 or > 9007199254740991
-            || token.ExpiresAt <= token.IssuedAt)
+            || expiresMs <= issuedMs)
         {
             throw new ArgumentException("Inbox cursor token contains invalid bounds or empty identifiers.", nameof(token));
         }
@@ -72,8 +59,8 @@ public static class InboxCursorCodec
         token.DeviceId.TryWriteBytes(plaintext[33..49], bigEndian: true, out _);
         BinaryPrimitives.WriteInt64BigEndian(plaintext[49..57], token.AfterVisibilitySeq);
         token.AfterDeliveryId.TryWriteBytes(plaintext[57..73], bigEndian: true, out _);
-        BinaryPrimitives.WriteInt64BigEndian(plaintext[73..81], token.IssuedAt.ToUnixTimeMilliseconds());
-        BinaryPrimitives.WriteInt64BigEndian(plaintext[81..89], token.ExpiresAt.ToUnixTimeMilliseconds());
+        BinaryPrimitives.WriteInt64BigEndian(plaintext[73..81], issuedMs);
+        BinaryPrimitives.WriteInt64BigEndian(plaintext[81..89], expiresMs);
 
         var wire = new byte[WireSize];
         var nonce = wire.AsSpan(0, NonceSize);
@@ -93,29 +80,11 @@ public static class InboxCursorCodec
     {
         token = null;
         if (key.Length != KeySizeBytes || expectedTenantId == Guid.Empty) return false;
-        if (string.IsNullOrEmpty(opaqueToken) || !MessageSubmissionParser.IsValidCanonicalBase64Url(opaqueToken, MaximumTokenLength))
-            return false;
-
-        var padded = opaqueToken.Replace('-', '+').Replace('_', '/');
-        padded = (padded.Length % 4) switch
-        {
-            0 => padded,
-            2 => padded + "==",
-            3 => padded + "=",
-            _ => ""
-        };
-        if (padded.Length == 0) return false;
-
-        byte[] wire;
-        try
-        {
-            wire = Convert.FromBase64String(padded);
-        }
-        catch (FormatException)
+        if (!MessageSubmissionParser.TryDecodeCanonicalBase64Url(opaqueToken, MaximumTokenLength, out var wire)
+            || wire.Length != WireSize)
         {
             return false;
         }
-        if (wire.Length != WireSize) return false;
 
         Span<byte> plaintext = stackalloc byte[PlaintextSize];
         try

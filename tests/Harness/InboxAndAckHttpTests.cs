@@ -208,7 +208,7 @@ public sealed class InboxAndAckHttpTests(OidcFixture oidc) : IClassFixture<OidcF
         }
 
         // Tampered cursor, cross-user cursor (Carol in same tenant) and cross-tenant cursor (Alice) all fail 400.
-        var tampered = (cursor1[5] == 'a' ? 'b' : 'a') + cursor1[1..];
+        var tampered = (cursor1[0] == 'a' ? 'b' : 'a') + cursor1[1..];
         using (var badTamper = await SendAsync(client, HttpMethod.Get,
             $"/v1/inbox?tenant_id={bob.Postman.TenantId:D}&cursor={Uri.EscapeDataString(tampered)}", bobToken))
             AssertProblem(badTamper, HttpStatusCode.BadRequest);

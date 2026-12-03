@@ -270,7 +270,7 @@ public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
         ArgumentNullException.ThrowIfNull(caller);
         if (cursorKey.Length != InboxCursorCodec.KeySizeBytes)
             throw new ArgumentException("Inbox cursor key must be exactly 32 bytes.", nameof(cursorKey));
-        if (cursorRetention <= TimeSpan.Zero || cursorRetention > TimeSpan.FromHours(24))
+        if (cursorRetention < TimeSpan.FromMilliseconds(1) || cursorRetention > TimeSpan.FromHours(24))
             throw new ArgumentOutOfRangeException(nameof(cursorRetention));
 
         var subject = VerifiedExternalSubject.FromPrincipal(caller);
@@ -432,8 +432,10 @@ public sealed class MessagingStore(NpgsqlDataSource messagingDatabase)
                 ? previousCursor.ExpiresAt
                 : maxExpires;
             var issuedAt = previousCursor is not null ? previousCursor.IssuedAt : serverTime;
+            var issuedMs = issuedAt.ToUnixTimeMilliseconds();
             // Ensure expiresAt > issuedAt even if clock skewed slightly backward.
-            if (expiresAt <= issuedAt) expiresAt = issuedAt.AddMilliseconds(1);
+            if (expiresAt.ToUnixTimeMilliseconds() <= issuedMs)
+                expiresAt = DateTimeOffset.FromUnixTimeMilliseconds(issuedMs + 1);
             nextCursor = InboxCursorCodec.Encode(
                 new InboxCursorToken(tenantId, userId, deviceId, lastSeq, lastDeliveryId, issuedAt, expiresAt),
                 cursorKey);

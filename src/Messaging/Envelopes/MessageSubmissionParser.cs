@@ -132,12 +132,13 @@ public static partial class MessageSubmissionParser
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     public static bool IsValidCanonicalBase64Url(string? text, int maximumLength) =>
-        text is not null && text.Length <= maximumLength && TryDecodeCanonicalBase64Url(text, out _);
+        TryDecodeCanonicalBase64Url(text, maximumLength, out _);
 
-    private static bool TryDecodeCanonicalBase64Url(string text, out byte[]? bytes)
+    public static bool TryDecodeCanonicalBase64Url(string? text, int maximumLength, out byte[] bytes)
     {
-        bytes = null;
-        if (text.Length == 0 || text.Length % 4 == 1) return false;
+        bytes = [];
+        if (string.IsNullOrEmpty(text) || maximumLength < 1 || text.Length > maximumLength || text.Length % 4 == 1)
+            return false;
         foreach (var c in text)
             if (!(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return false;
 
@@ -153,9 +154,9 @@ public static partial class MessageSubmissionParser
 
     private static (EnvelopeValidationError Error, byte[]? Bytes) DecodeCanonicalBase64Url(string text)
     {
-        if (!TryDecodeCanonicalBase64Url(text, out var bytes))
+        if (!TryDecodeCanonicalBase64Url(text, int.MaxValue, out var bytes))
             return (EnvelopeValidationError.InvalidField, null);
-        if (bytes!.Length > EnvelopeValidationPolicy.ContractMaximumCiphertextBytes)
+        if (bytes.Length > EnvelopeValidationPolicy.ContractMaximumCiphertextBytes)
             return (EnvelopeValidationError.CiphertextTooLarge, null);
         return (EnvelopeValidationError.None, bytes);
     }

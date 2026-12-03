@@ -63,8 +63,6 @@ DECLARE
   v_has_more boolean := false;
   v_last_seq bigint;
   v_last_delivery_id uuid;
-  v_item record;
-  v_count integer := 0;
 BEGIN
   IF p_tenant IS NULL OR p_tenant='00000000-0000-0000-0000-000000000000'::uuid
     OR p_issuer IS NULL OR p_subject IS NULL
@@ -113,7 +111,7 @@ BEGIN
   END IF;
 
   -- Read p_limit + 1 rows using B-tree row-value Index Cond on inbox_device_visibility.
-  FOR v_item IN
+  WITH fetched AS (
     SELECT delivery_id,recipient_device_id,recipient_key_id,state,state_version,
            sender_tenant_id,sender_user_id,sender_postman_id,sender_device_id,sender_key_id,
            envelope_id,client_message_id,conversation_id,recipient_address,
@@ -128,38 +126,44 @@ BEGIN
       AND (visibility_seq,delivery_id) > (v_after_seq,v_after_id)
     ORDER BY visibility_seq ASC,delivery_id ASC
     LIMIT (p_limit + 1)
-  LOOP
-    IF v_count = p_limit THEN
-      v_has_more := true;
-      EXIT;
-    END IF;
-    v_count := v_count + 1;
-    v_last_seq := v_item.visibility_seq;
-    v_last_delivery_id := v_item.delivery_id;
-    v_rows := v_rows || jsonb_build_array(jsonb_build_object(
-      'delivery_id',v_item.delivery_id,
-      'recipient_device_id',v_item.recipient_device_id,
-      'recipient_key_id',v_item.recipient_key_id,
-      'state',v_item.state,
-      'state_version',v_item.state_version,
-      'envelope_id',v_item.envelope_id,
-      'sender_tenant_id',v_item.sender_tenant_id,
-      'sender_user_id',v_item.sender_user_id,
-      'sender_postman_id',v_item.sender_postman_id,
-      'sender_device_id',v_item.sender_device_id,
-      'sender_key_id',v_item.sender_key_id,
-      'client_message_id',v_item.client_message_id,
-      'conversation_id',v_item.conversation_id,
-      'recipient_address',v_item.recipient_address,
-      'envelope_version',v_item.envelope_version,
-      'content_type',v_item.content_type,
-      'encryption_profile',v_item.encryption_profile,
-      'ciphertext_hex',encode(v_item.ciphertext,'hex'),
-      'client_created_at',v_item.client_created_at,
-      'accepted_at',v_item.accepted_at,
-      'expires_at',v_item.expires_at,
-      'visibility_seq',v_item.visibility_seq));
-  END LOOP;
+  ),
+  page AS (
+    SELECT *
+    FROM fetched
+    ORDER BY visibility_seq ASC,delivery_id ASC
+    LIMIT p_limit
+  )
+  SELECT
+    (SELECT count(*) > p_limit FROM fetched),
+    (SELECT visibility_seq FROM page ORDER BY visibility_seq DESC,delivery_id DESC LIMIT 1),
+    (SELECT delivery_id FROM page ORDER BY visibility_seq DESC,delivery_id DESC LIMIT 1),
+    COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'delivery_id',delivery_id,
+        'recipient_device_id',recipient_device_id,
+        'recipient_key_id',recipient_key_id,
+        'state',state,
+        'state_version',state_version,
+        'envelope_id',envelope_id,
+        'sender_tenant_id',sender_tenant_id,
+        'sender_user_id',sender_user_id,
+        'sender_postman_id',sender_postman_id,
+        'sender_device_id',sender_device_id,
+        'sender_key_id',sender_key_id,
+        'client_message_id',client_message_id,
+        'conversation_id',conversation_id,
+        'recipient_address',recipient_address,
+        'envelope_version',envelope_version,
+        'content_type',content_type,
+        'encryption_profile',encryption_profile,
+        'ciphertext_hex',encode(ciphertext,'hex'),
+        'client_created_at',client_created_at,
+        'accepted_at',accepted_at,
+        'expires_at',expires_at,
+        'visibility_seq',visibility_seq) ORDER BY visibility_seq ASC,delivery_id ASC)
+      FROM page
+    ), '[]'::jsonb)
+  INTO v_has_more,v_last_seq,v_last_delivery_id,v_rows;
 
   RETURN jsonb_build_object(
     'outcome','ok',
