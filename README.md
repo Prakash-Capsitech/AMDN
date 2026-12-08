@@ -142,5 +142,9 @@ For agent hooks and restricted file access, start with
 [encryption feasibility evidence](docs/security/encryption-feasibility.md) before
 fixing domain and wire contracts.
 
-No open-source license is granted in this initial private repository. Licensing
-is a maintainer decision before any public distribution.
+## License
+
+AMDN is released under the [MIT License](LICENSE). Third-party dependencies keep
+their own licenses; see [THIRD_PARTY_NOTICES.md](clients/crypto/THIRD_PARTY_NOTICES.md)
+for the client crypto experiment. The MIT license does not imply that any
+component is approved for production encryption.
