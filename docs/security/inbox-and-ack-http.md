@@ -92,9 +92,9 @@ default** until `MessagingApi:Enabled` is explicitly set to `true`.
     preflight-protected tenant `429` budgets and `inbox_visibility_seq`
     immutability/privilege isolation.
 
-See the [F3 plan](../plan/f3.md) for remaining work: F3.5 two-tenant F3
-exit-gate acceptance (`ts-mls 1.6.4` + Gateway + Workers + PostgreSQL/NATS
-`SIGKILL` recovery + zero-plaintext audit), key-binding ceremonies, Proposed
-[ADRs](../adr/README.md), E01–E06, A01–A07,
+See [F3.5 exit-gate acceptance](f3-exit-gate-acceptance.md) for the end-to-end
+two-tenant `ts-mls 1.6.4` + Gateway + Workers + `SIGKILL` recovery proof, and
+the [F3 plan](../plan/f3.md) for overall F3 status. Key-binding ceremonies,
+Proposed [ADRs](../adr/README.md), E01–E06, A01–A07,
 [P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
 [native checks N01/N02](agent-safety.md#pending-native-checks) remain open.

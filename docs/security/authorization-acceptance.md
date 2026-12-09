@@ -57,8 +57,9 @@ implemented `/v1/postman`, `/v1/messages` and `/v1/inbox` routes while
   [F3.4 inbox and ack HTTP](inbox-and-ack-http.md) add the opt-in
   `src/Workers` outbox relay, JetStream consumer, expiry sweep worker,
   provenance, recipient authority, `inbox.read`/`delivery.ack` checks and
-  Gateway inbox/ack routes. `receipt.project`, remaining
-  [F3 exit-gate acceptance](../plan/f3.md) and
+  Gateway inbox/ack routes.
+  [F3.5 exit-gate acceptance](f3-exit-gate-acceptance.md) owns integrated
+  delivery acceptance coverage. `receipt.project` and
   [P01–P02](../../tests/Harness/README.md#evidence-and-scope) after A03/O03
   review remain pending.
 - **Browser and physical-device qualification:** Real Safari, physical Android

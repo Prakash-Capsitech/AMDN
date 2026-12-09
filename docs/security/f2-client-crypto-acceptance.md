@@ -9,7 +9,8 @@ end-to-end two-tenant F2 exit-gate acceptance suite
 `PRODUCTION_APPROVED` remains `false`; this slice establishes the F2 exit-gate
 engineering evidence (**no plaintext in provider message storage, outbox, audit
 or logs**) while keeping F0.3 E01–E06, F0.4 A01–A07, Proposed ADRs, key-binding
-ceremonies, F3 worker delivery, P01–P03 and N01/N02 explicitly open.
+ceremonies, P01–P03 and N01/N02 explicitly open. Integrated worker delivery
+acceptance is covered separately by [F3.5](f3-exit-gate-acceptance.md).
 
 ## Candidate adapter and out-of-band verification boundary
 

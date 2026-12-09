@@ -115,9 +115,7 @@ of the ciphertext envelope; it **never** means decryption, reading or backup.
     and strict role/function privilege isolation.
 
 See [F3.4 inbox and ack HTTP](inbox-and-ack-http.md) for the opt-in Gateway
-`GET /v1/inbox` and `POST /v1/deliveries/{id}/ack` routes, and the
-[F3 plan](../plan/f3.md) for remaining work: F3.5 two-tenant F3
-exit-gate acceptance, key-binding ceremonies, Proposed
-[ADRs](../adr/README.md), E01–E06, A01–A07,
-[P01–P03](../../tests/Harness/README.md#evidence-and-scope) and
-[native checks N01/N02](agent-safety.md#pending-native-checks) remain open.
+`GET /v1/inbox` and `POST /v1/deliveries/{id}/ack` routes, and
+[F3.5 exit-gate acceptance](f3-exit-gate-acceptance.md) for integrated
+acceptance coverage and remaining boundaries. The [F3 plan](../plan/f3.md)
+owns implementation status and open gates.
